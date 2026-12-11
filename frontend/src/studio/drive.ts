@@ -324,23 +324,114 @@ export async function downloadSelectedZip(
   URL.revokeObjectURL(url);
 }
 
-/** List image files inside a folder. */
+function toPhoto(f: DriveFileRaw): DrivePhoto {
+  const hostedBase = hostedBaseFromLink(f.thumbnailLink);
+  return {
+    id: f.id,
+    name: f.name,
+    // Prefer the high-quality googleusercontent host for both the large
+    // render and the grid thumbnail; fall back to the generic endpoint.
+    url: hostedBase ? sizedLink(hostedBase, 1600) : thumbUrl(f.id, 1600),
+    thumbnail: hostedBase ? sizedLink(hostedBase, 700) : thumbUrl(f.id, 700),
+    hostedBase,
+  };
+}
+
+/** List image files directly inside a folder (not its sub-folders). */
 export async function listImages(
   folderId: string,
   key: string,
 ): Promise<DrivePhoto[]> {
   const q = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
   const files = await listFiles(q, key);
-  return files.map((f) => {
-    const hostedBase = hostedBaseFromLink(f.thumbnailLink);
-    return {
-      id: f.id,
-      name: f.name,
-      // Prefer the high-quality googleusercontent host for both the large
-      // render and the grid thumbnail; fall back to the generic endpoint.
-      url: hostedBase ? sizedLink(hostedBase, 1600) : thumbUrl(f.id, 1600),
-      thumbnail: hostedBase ? sizedLink(hostedBase, 700) : thumbUrl(f.id, 700),
-      hostedBase,
-    };
+  return files.map(toPhoto);
+}
+
+export interface FolderContents {
+  folders: DriveFolder[];
+  photos: DrivePhoto[];
+}
+
+/** One request: the direct sub-folders and images of a folder. */
+export async function listFolderContents(
+  folderId: string,
+  key: string,
+): Promise<FolderContents> {
+  const q = `'${folderId}' in parents and (mimeType = '${FOLDER_MIME}' or mimeType contains 'image/') and trashed = false`;
+  const files = await listFiles(q, key);
+  return {
+    folders: files
+      .filter((f) => f.mimeType === FOLDER_MIME)
+      .map((f) => ({ id: f.id, name: f.name }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
+    photos: files.filter((f) => f.mimeType !== FOLDER_MIME).map(toPhoto),
+  };
+}
+
+export interface FolderTreeSummary {
+  /** Number of sub-folders at every depth (the root itself is not counted). */
+  folders: number;
+  /** Number of images at every depth, including the root. */
+  photos: number;
+  /** First image found (root first, then breadth-first), if any. */
+  firstPhoto: DrivePhoto | null;
+}
+
+/**
+ * Visit every folder in a tree, to any depth, calling `visit` with each
+ * folder's direct contents (the root included). Folders are fetched
+ * breadth-first a few at a time; a visited set guards against revisiting.
+ */
+export async function walkFolderTree(
+  rootId: string,
+  key: string,
+  visit: (folderId: string, contents: FolderContents) => void,
+): Promise<void> {
+  const CONCURRENCY = 5;
+  const seen = new Set<string>([rootId]);
+  let queue: string[] = [rootId];
+
+  while (queue.length) {
+    const next: string[] = [];
+    for (let i = 0; i < queue.length; i += CONCURRENCY) {
+      const batch = queue.slice(i, i + CONCURRENCY);
+      const results = await Promise.all(
+        batch.map((id) => listFolderContents(id, key)),
+      );
+      results.forEach((r, j) => {
+        visit(batch[j], r);
+        for (const f of r.folders) {
+          if (seen.has(f.id)) continue;
+          seen.add(f.id);
+          next.push(f.id);
+        }
+      });
+    }
+    queue = next;
+  }
+}
+
+/** Every image in a folder and all of its sub-folders, at any depth. */
+export async function listImagesDeep(
+  folderId: string,
+  key: string,
+): Promise<DrivePhoto[]> {
+  const all: DrivePhoto[] = [];
+  await walkFolderTree(folderId, key, (_id, r) => all.push(...r.photos));
+  return all;
+}
+
+/** Walk a folder tree to any depth and summarise it. */
+export async function summarizeFolderTree(
+  rootId: string,
+  key: string,
+): Promise<FolderTreeSummary> {
+  const summary: FolderTreeSummary = { folders: -1, photos: 0, firstPhoto: null };
+  await walkFolderTree(rootId, key, (_id, r) => {
+    summary.folders += 1; // root visited first, so it ends up uncounted
+    summary.photos += r.photos.length;
+    if (!summary.firstPhoto && r.photos.length) summary.firstPhoto = r.photos[0];
   });
+  summary.folders = Math.max(0, summary.folders);
+  return summary;
 }

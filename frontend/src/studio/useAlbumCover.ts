@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   bestImageUrl,
   getApiKey,
-  listImages,
-  listSubFolders,
   normalizeCoverUrl,
+  summarizeFolderTree,
 } from './drive';
 import type { Album } from './types';
 
@@ -12,8 +11,8 @@ import type { Album } from './types';
  * Resolve a single cover image URL for an album, used as the background on the
  * client gate and hero. Order of preference:
  *   1. the album's stored cover,
- *   2. the first image found in the album's Drive folder (or its first
- *      sub-folder),
+ *   2. the first image found in the album's Drive folder (searching nested
+ *      sub-folders),
  *   3. '' (callers fall back to the themed stock image).
  */
 export function useAlbumCover(album: Album): string {
@@ -30,13 +29,9 @@ export function useAlbumCover(album: Album): string {
         return;
       }
       try {
-        // Try the parent folder first, then its first sub-folder.
-        let imgs = await listImages(album.driveFolderId, key);
-        if (!imgs.length) {
-          const subs = await listSubFolders(album.driveFolderId, key);
-          if (subs.length) imgs = await listImages(subs[0].id, key);
-        }
-        if (!cancelled && imgs.length) setCover(bestImageUrl(imgs[0], 3200));
+        // First image anywhere in the folder tree, at any nesting depth.
+        const { firstPhoto } = await summarizeFolderTree(album.driveFolderId, key);
+        if (!cancelled && firstPhoto) setCover(bestImageUrl(firstPhoto, 3200));
       } catch {
         // Ignore — caller falls back to the stock image.
       }
