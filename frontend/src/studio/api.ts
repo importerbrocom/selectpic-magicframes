@@ -2,6 +2,7 @@
 // Lets share links work on any device by storing albums server-side.
 
 import type { Album, SelectionType } from './types';
+import { registerDriveLink } from './drive';
 
 const BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(
@@ -80,6 +81,12 @@ async function req<T>(
   return res.json() as Promise<T>;
 }
 
+/** Note a Drive link's resource key (older share links need it). */
+function registerAndReturn(link: string): string {
+  registerDriveLink(link);
+  return link;
+}
+
 /** Shape the backend returns for a project. */
 interface ApiProject {
   id: number;
@@ -105,7 +112,7 @@ export function toAlbum(p: ApiProject): Album {
     password: p.password ?? '',
     cover: p.cover ?? '',
     driveFolderId: p.google_drive_folder_id ?? '',
-    driveLink: p.drive_link ?? '',
+    driveLink: registerAndReturn(p.drive_link ?? ''),
     locked: Boolean(p.locked),
     allowDownload: p.allow_download !== false,
     views: p.views ?? 0,

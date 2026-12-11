@@ -112,6 +112,29 @@ export function bestImageUrl(photo: DrivePhoto, width: number): string {
     : thumbUrl(photo.id, width);
 }
 
+const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
+
+// Resource keys for folders/files shared with an older (pre-2021) link.
+// Without the key, Google returns an empty listing instead of an error.
+const resourceKeys = new Map<string, string>();
+
+/** Remember the `resourcekey=` of a pasted Drive link, if it has one. */
+export function registerDriveLink(link: string | null | undefined): void {
+  const v = link ?? '';
+  const id = parseFolderId(v);
+  const rk = v.match(/[?&]resourcekey=([\w-]+)/i);
+  if (id && rk) resourceKeys.set(id, rk[1]);
+}
+
+function resourceKeyHeader(): Record<string, string> {
+  if (!resourceKeys.size) return {};
+  return {
+    'X-Goog-Drive-Resource-Keys': [...resourceKeys]
+      .map(([id, rk]) => `${id}/${rk}`)
+      .join(','),
+  };
+}
+
 async function listFiles(query: string, key: string): Promise<DriveFileRaw[]> {
   const files: DriveFileRaw[] = [];
   let pageToken: string | undefined;
@@ -120,14 +143,17 @@ async function listFiles(query: string, key: string): Promise<DriveFileRaw[]> {
     const params = new URLSearchParams({
       key,
       q: query,
-      fields: 'nextPageToken,files(id,name,mimeType,thumbnailLink)',
+      fields:
+        'nextPageToken,files(id,name,mimeType,thumbnailLink,resourceKey,shortcutDetails(targetId,targetMimeType,targetResourceKey))',
       pageSize: '100',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
     });
     if (pageToken) params.set('pageToken', pageToken);
 
-    const res = await fetch(`${API_BASE}?${params.toString()}`);
+    const res = await fetch(`${API_BASE}?${params.toString()}`, {
+      headers: resourceKeyHeader(),
+    });
     if (!res.ok) {
       let message = `Drive request failed (${res.status})`;
       try {
@@ -139,7 +165,14 @@ async function listFiles(query: string, key: string): Promise<DriveFileRaw[]> {
       throw new Error(message);
     }
     const body = (await res.json()) as DriveListResponse;
-    files.push(...(body.files ?? []));
+    for (const f of body.files ?? []) {
+      if (f.resourceKey) resourceKeys.set(f.id, f.resourceKey);
+      const sd = f.shortcutDetails;
+      if (sd?.targetId && sd.targetResourceKey) {
+        resourceKeys.set(sd.targetId, sd.targetResourceKey);
+      }
+      files.push(f);
+    }
     pageToken = body.nextPageToken;
   } while (pageToken);
 
@@ -151,6 +184,12 @@ interface DriveFileRaw {
   name: string;
   mimeType: string;
   thumbnailLink?: string;
+  resourceKey?: string;
+  shortcutDetails?: {
+    targetId?: string;
+    targetMimeType?: string;
+    targetResourceKey?: string;
+  };
 }
 interface DriveListResponse {
   files?: DriveFileRaw[];
@@ -342,9 +381,7 @@ export async function listImages(
   folderId: string,
   key: string,
 ): Promise<DrivePhoto[]> {
-  const q = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
-  const files = await listFiles(q, key);
-  return files.map(toPhoto);
+  return (await listFolderContents(folderId, key)).photos;
 }
 
 export interface FolderContents {
@@ -352,20 +389,41 @@ export interface FolderContents {
   photos: DrivePhoto[];
 }
 
-/** One request: the direct sub-folders and images of a folder. */
+// Photo files Drive sometimes stores with a generic type (camera RAW,
+// HEIC, or uploads tagged application/octet-stream).
+const IMAGE_EXT =
+  /\.(jpe?g|jfif|png|gif|webp|bmp|tiff?|heic|heif|avif|dng|cr2|cr3|nef|nrw|arw|srf|sr2|orf|rw2|raf|pef|srw|x3f|3fr|iiq|erf|kdc|mrw)$/i;
+
+function isImage(mimeType: string | undefined, name: string): boolean {
+  return (mimeType ?? '').startsWith('image/') || IMAGE_EXT.test(name);
+}
+
+/**
+ * One listing: the direct sub-folders and images of a folder. Shortcuts
+ * are followed to the folder or image they point at.
+ */
 export async function listFolderContents(
   folderId: string,
   key: string,
 ): Promise<FolderContents> {
-  const q = `'${folderId}' in parents and (mimeType = '${FOLDER_MIME}' or mimeType contains 'image/') and trashed = false`;
+  const q = `'${folderId}' in parents and trashed = false`;
   const files = await listFiles(q, key);
-  return {
-    folders: files
-      .filter((f) => f.mimeType === FOLDER_MIME)
-      .map((f) => ({ id: f.id, name: f.name }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
-    photos: files.filter((f) => f.mimeType !== FOLDER_MIME).map(toPhoto),
-  };
+  const folders: DriveFolder[] = [];
+  const photos: DrivePhoto[] = [];
+
+  for (const f of files) {
+    const target = f.mimeType === SHORTCUT_MIME ? f.shortcutDetails : undefined;
+    const id = target?.targetId ?? f.id;
+    const mime = target ? target.targetMimeType : f.mimeType;
+    if (mime === FOLDER_MIME) {
+      folders.push({ id, name: f.name });
+    } else if (mime !== SHORTCUT_MIME && isImage(mime, f.name)) {
+      photos.push(toPhoto({ ...f, id }));
+    }
+  }
+
+  folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return { folders, photos };
 }
 
 export interface FolderTreeSummary {
