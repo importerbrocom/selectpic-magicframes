@@ -8,7 +8,8 @@ import {
 import {
   downloadSelectedZip,
   getApiKey,
-  summarizeFolderTree,
+  listImages,
+  listSubFolders,
   parseFolderId,
   thumbUrl,
 } from './drive';
@@ -1003,16 +1004,22 @@ function DriveStatus({
 
     (async () => {
       try {
-        // Walk every nested folder level, counting all images.
-        const tree = await summarizeFolderTree(folderId, key);
-        const total = tree.photos;
-        // Use a moderate cover size (more reliable than very large).
-        const cover = tree.firstPhoto ? thumbUrl(tree.firstPhoto.id, 800) : null;
+        const subs = await listSubFolders(folderId, key);
+        // Count images in the parent itself plus each sub-folder.
+        const targets = subs.length ? subs.map((s) => s.id) : [folderId];
+        let total = 0;
+        let cover: string | null = null;
+        for (const id of targets) {
+          const imgs = await listImages(id, key);
+          // Use a moderate cover size (more reliable than very large).
+          if (!cover && imgs.length) cover = thumbUrl(imgs[0].id, 800);
+          total += imgs.length;
+        }
         if (!cancelled) {
           setState({
             loading: false,
             error: null,
-            folders: tree.folders,
+            folders: subs.length,
             photos: total,
           });
           onResolved?.({ photos: total, cover });

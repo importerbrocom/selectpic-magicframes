@@ -21,7 +21,6 @@ class GoogleDriveController extends Controller
         $validated = $request->validate([
             'folder_id' => ['nullable', 'string', 'max:255'],
             'project_id' => ['nullable', 'integer', 'exists:projects,id'],
-            'recursive' => ['nullable', 'boolean'],
         ]);
 
         $folderId = $validated['folder_id'] ?? null;
@@ -40,11 +39,7 @@ class GoogleDriveController extends Controller
         try {
             // Resolve lazily so a missing-credentials error is handled here
             // (returning 502) rather than failing during DI resolution.
-            $drive = app(GoogleDriveService::class);
-            // `recursive=1` also returns images from every nested sub-folder.
-            $images = $request->boolean('recursive')
-                ? $drive->listImagesRecursive($folderId)
-                : $drive->listImages($folderId);
+            $images = app(GoogleDriveService::class)->listImages($folderId);
         } catch (Throwable $e) {
             return response()->json([
                 'message' => 'Unable to fetch images from Google Drive.',

@@ -63,7 +63,8 @@ export function ClientView({
   const counts = selectionCounts(album);
   const total = counts.bride + counts.groom + counts.both;
 
-  const activeFolderName = gallery.activeFolderName;
+  const activeFolderName =
+    gallery.folders.find((f) => f.id === gallery.activeFolderId)?.name ?? '';
 
   // Hero background: resolved album cover, else the first loaded gallery photo.
   const heroImage = albumCover || gallery.photos[0]?.url || '';
@@ -169,31 +170,21 @@ export function ClientView({
         <div className="folderBar">
           {gallery.loadingFolders ? (
             <span className="muted tiny">Loading events…</span>
-          ) : gallery.levels.length === 0 ? (
+          ) : gallery.folders.length === 0 ? (
             <span className="muted tiny">No event folders found.</span>
-          ) : (() => {
-            const tabs = (row: (typeof gallery.levels)[number], level: number) =>
-              row.folders.map((f) => (
-                <button
-                  key={f.id}
-                  className={'folderTab' + (f.id === row.activeId ? ' active' : '')}
-                  onClick={() => gallery.selectFolder(level, f.id)}
-                >
-                  {f.name}
-                </button>
-              ));
-            // One level renders exactly as before; nested levels stack as rows.
-            if (gallery.levels.length === 1) return tabs(gallery.levels[0], 0);
-            return (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
-                {gallery.levels.map((row, level) => (
-                  <div key={level} style={{ display: 'flex', gap: 10, overflow: 'auto' }}>
-                    {tabs(row, level)}
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
+          ) : (
+            gallery.folders.map((f) => (
+              <button
+                key={f.id}
+                className={
+                  'folderTab' + (f.id === gallery.activeFolderId ? ' active' : '')
+                }
+                onClick={() => gallery.setActiveFolderId(f.id)}
+              >
+                {f.name}
+              </button>
+            ))
+          )}
         </div>
 
         <div className="galleryToolbar">
