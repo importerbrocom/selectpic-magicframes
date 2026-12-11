@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   getApiKey,
-  listFolderContents,
+  listImages,
+  listSubFolders,
   type DrivePhoto,
-  type FolderContents,
 } from './drive';
 import { photos as demoPhotos } from './data';
 import type { Album } from './types';
@@ -14,20 +14,10 @@ export interface GalleryFolder {
   name: string;
 }
 
-/** One row of folder tabs. `activeId` is '' when none of them is open. */
-export interface GalleryLevel {
-  folders: GalleryFolder[];
-  activeId: string;
-}
-
 export interface GalleryState {
-  /** Rows of folder tabs, outermost first (one row per nesting level). */
-  levels: GalleryLevel[];
-  /** The folder whose photos are shown (the deepest open folder). */
+  folders: GalleryFolder[];
   activeFolderId: string;
-  activeFolderName: string;
-  /** Open `id` in row `level`, closing everything nested below that row. */
-  selectFolder: (level: number, id: string) => void;
+  setActiveFolderId: (id: string) => void;
   photos: DrivePhoto[];
   loadingFolders: boolean;
   loadingPhotos: boolean;
@@ -57,24 +47,22 @@ function demoPhotosFor(folderId: string): DrivePhoto[] {
 }
 
 /**
- * Resolve an album's gallery. For Drive-backed albums it walks the folder
- * tree to any depth: each folder's sub-folders become a row of tabs and its
- * own images are shown in the grid. Contents are loaded on demand and cached.
- * For seed/demo albums it falls back to the bundled photos.
+ * Resolve an album's gallery. For Drive-backed albums it lists the parent
+ * folder's sub-folders (event tabs) and loads each sub-folder's images on
+ * demand. For seed/demo albums it falls back to the bundled photos.
  */
 export function useDriveGallery(album: Album): GalleryState {
   const isDemo = !album.driveFolderId;
   const apiKey = getApiKey();
-  const rootId = album.driveFolderId;
 
-  // Drive: ids of the open folders, outermost first (root itself excluded,
-  // except for a flat folder, where the path is just [rootId]).
-  const [path, setPath] = useState<string[]>([]);
-  const [cache, setCache] = useState<Record<string, FolderContents>>({});
+  const [folders, setFolders] = useState<GalleryFolder[]>([]);
+  const [activeFolderId, setActiveFolderId] = useState('');
+  const [cache, setCache] = useState<Record<string, DrivePhoto[]>>({});
+  const [loadingFolders, setLoadingFolders] = useState(false);
+  const [loadingPhotos, setLoadingPhotos] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Demo: the open event.
-  const [demoActive, setDemoActive] = useState('');
 
+  // Demo albums: static folders, no network.
   const demoFolderList = useMemo(
     () => (isDemo ? demoFolders(album) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -82,123 +70,108 @@ export function useDriveGallery(album: Album): GalleryState {
   );
 
   // A stable identity for the *gallery structure* of this album. Only when
-  // this changes (a genuinely different album / folder) do we reset — NOT
-  // when the client marks a photo (which replaces the album object).
+  // this changes (a genuinely different album / folder) do we rebuild the
+  // tabs and reset the active folder — NOT when the client marks a photo
+  // (which replaces the album object but leaves its structure untouched).
   const galleryKey = isDemo
     ? 'demo:' + (album.events?.join('|') ?? '')
-    : 'drive:' + rootId;
+    : 'drive:' + album.driveFolderId;
+  const resolvedKeyRef = useRef<string | null>(null);
 
-  // Reset navigation when the gallery itself changes.
+  // Resolve folders (Drive sub-folders, or the parent as a single folder).
   useEffect(() => {
-    setPath([]);
-    setCache({});
-    setError(null);
-    setDemoActive(isDemo ? (demoFolderList[0]?.id ?? '') : '');
-  }, [galleryKey, isDemo, demoFolderList]);
+    let cancelled = false;
 
-  const currentId = path.length ? path[path.length - 1] : rootId;
-  const current = cache[currentId];
+    // Already resolved for this exact gallery — don't rebuild or reset the
+    // active folder just because an unrelated album field changed.
+    if (resolvedKeyRef.current === galleryKey) return;
+    resolvedKeyRef.current = galleryKey;
 
-  // Fetch the current folder's contents (sub-folders + images), once.
-  useEffect(() => {
-    if (isDemo || !currentId) return;
+    if (isDemo) {
+      setFolders(demoFolderList);
+      setActiveFolderId(demoFolderList[0]?.id ?? '');
+      setCache({});
+      setError(null);
+      return;
+    }
+
     if (!apiKey) {
       setError(
         'Google Drive is not configured (missing VITE_GOOGLE_API_KEY build setting).',
       );
+      setFolders([]);
       return;
     }
-    if (cache[currentId]) return;
 
-    let cancelled = false;
+    setLoadingFolders(true);
     setError(null);
-    listFolderContents(currentId, apiKey)
-      .then((contents) => {
-        if (!cancelled) setCache((c) => ({ ...c, [currentId]: contents }));
+    setCache({});
+
+    listSubFolders(album.driveFolderId, apiKey)
+      .then((subs) => {
+        if (cancelled) return;
+        // No sub-folders → treat the parent folder itself as one gallery.
+        const resolved: GalleryFolder[] = subs.length
+          ? subs
+          : [{ id: album.driveFolderId, name: 'All Photos' }];
+        setFolders(resolved);
+        setActiveFolderId(resolved[0]?.id ?? '');
       })
       .catch((e: Error) => {
-        if (!cancelled) setError(e.message);
+        if (!cancelled) {
+          setError(e.message);
+          setFolders([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingFolders(false);
       });
+
     return () => {
       cancelled = true;
     };
-  }, [isDemo, currentId, apiKey, cache]);
+  }, [galleryKey, isDemo, apiKey, album.driveFolderId, demoFolderList]);
 
-  // Decide what to open once the current folder has loaded.
+  // Load the active folder's images (cached per folder id).
   useEffect(() => {
-    if (isDemo || !current) return;
-    const first = current.folders[0];
+    if (!activeFolderId) return;
 
-    if (path.length === 0) {
-      // Top level: open the first sub-folder, or treat a folder with no
-      // sub-folders as one flat gallery.
-      setPath([first ? first.id : rootId]);
-    } else if (first && currentId !== rootId && current.photos.length === 0) {
-      // A folder holding only sub-folders: step into its first one so the
-      // grid is never empty while photos exist deeper down.
-      setPath((p) => [...p, first.id]);
-    }
-  }, [isDemo, current, path.length, currentId, rootId]);
-
-  const selectFolder = useCallback(
-    (level: number, id: string) => {
-      if (isDemo) {
-        setDemoActive(id);
-        return;
-      }
-      setPath((p) => [...p.slice(0, level), id]);
-    },
-    [isDemo],
-  );
-
-  const levels = useMemo<GalleryLevel[]>(() => {
     if (isDemo) {
-      return [{ folders: demoFolderList, activeId: demoActive }];
+      if (!cache[activeFolderId]) {
+        setCache((c) => ({ ...c, [activeFolderId]: demoPhotosFor(activeFolderId) }));
+      }
+      return;
     }
-    const rootContents = cache[rootId];
-    if (!rootContents) return [];
 
-    const rows: GalleryLevel[] = [];
-    // Row 0: the root's sub-folders (plus its own photos, if it has any),
-    // or a single "All Photos" tab for a flat folder.
-    const top: GalleryFolder[] = [...rootContents.folders];
-    if (!top.length || rootContents.photos.length) {
-      top.unshift({ id: rootId, name: 'All Photos' });
-    }
-    rows.push({ folders: top, activeId: path[0] ?? '' });
+    if (!apiKey || cache[activeFolderId]) return;
 
-    // One more row for each open folder that has sub-folders of its own.
-    for (let i = 0; i < path.length; i++) {
-      if (path[i] === rootId) break;
-      const sub = cache[path[i]]?.folders ?? [];
-      if (sub.length) rows.push({ folders: sub, activeId: path[i + 1] ?? '' });
-    }
-    return rows;
-  }, [isDemo, demoFolderList, demoActive, cache, rootId, path]);
+    let cancelled = false;
+    setLoadingPhotos(true);
+    setError(null);
 
-  const activeFolderId = isDemo ? demoActive : path.length ? currentId : '';
+    listImages(activeFolderId, apiKey)
+      .then((imgs) => {
+        if (!cancelled) setCache((c) => ({ ...c, [activeFolderId]: imgs }));
+      })
+      .catch((e: Error) => {
+        if (!cancelled) setError(e.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPhotos(false);
+      });
 
-  const activeFolderName = useMemo(() => {
-    for (const row of levels) {
-      const hit = row.folders.find((f) => f.id === activeFolderId);
-      if (hit) return hit.name;
-    }
-    return '';
-  }, [levels, activeFolderId]);
-
-  const photos = useMemo<DrivePhoto[]>(() => {
-    if (isDemo) return demoPhotosFor(demoActive);
-    return current?.photos ?? [];
-  }, [isDemo, demoActive, current]);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFolderId, isDemo, apiKey, cache]);
 
   return {
-    levels,
+    folders,
     activeFolderId,
-    activeFolderName,
-    selectFolder,
-    photos,
-    loadingFolders: !isDemo && !!apiKey && !error && !cache[rootId],
-    loadingPhotos: !isDemo && !!apiKey && !error && !!currentId && !current,
+    setActiveFolderId,
+    photos: cache[activeFolderId] ?? [],
+    loadingFolders,
+    loadingPhotos,
     error,
     isDemo,
   };
