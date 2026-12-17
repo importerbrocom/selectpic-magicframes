@@ -392,54 +392,112 @@ export function ClientView({
         </div>
       </footer>
 
-      {zoomPhoto && (
-        <div
-          className="modalBack"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setZoomId(null);
-          }}
-        >
-          <div className="modal zoomModal">
-            <div className="zoomCaption">
-              <span>
-                {zoomPhoto.name}{' '}
-                {album.selections[zoomPhoto.id]
-                  ? '· ' + album.selections[zoomPhoto.id].toUpperCase()
-                  : ''}
-              </span>
-              <button className="closeBtn" onClick={() => setZoomId(null)}>
-                ×
-              </button>
-            </div>
-            <img
-              src={zoomPhoto.url}
-              alt={zoomPhoto.name}
-              referrerPolicy="no-referrer"
-            />
-            <div className="zoomCaption">
-              <span className="muted">Select this photo for:</span>
-              <div className="markRow" style={{ width: 'min(360px,65%)' }}>
-                {MARKS.map((m) => (
+      {zoomPhoto && (() => {
+        const idx = visiblePhotos.findIndex((p) => p.id === zoomPhoto.id);
+        const count = visiblePhotos.length;
+        const step = (d: number) => {
+          if (count < 2) return;
+          setZoomId(visiblePhotos[(idx + d + count) % count].id);
+        };
+        const thumbSrc = (p: DrivePhoto) =>
+          album.driveFolderId ? bestImageUrl(p, 300) : (p.thumbnail ?? p.url);
+        const mark = album.selections[zoomPhoto.id];
+        return (
+          <div
+            className="modalBack"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setZoomId(null);
+            }}
+          >
+            <div className="modal zoomModal splitModal">
+              <div className="splitThumbs">
+                {visiblePhotos.map((p) => (
                   <button
-                    key={m.type}
+                    key={p.id}
                     className={
-                      'markBtn ' +
-                      m.type +
-                      (album.selections[zoomPhoto.id] === m.type
-                        ? ' selected'
-                        : '')
+                      'splitThumb' +
+                      (p.id === zoomPhoto.id ? ' active' : '') +
+                      (album.selections[p.id] ? ' marked' : '')
                     }
-                    disabled={album.locked}
-                    onClick={() => onMark(zoomPhoto.id, m.type)}
+                    onClick={() => setZoomId(p.id)}
+                    aria-label={p.name}
                   >
-                    {m.label}
+                    <img src={thumbSrc(p)} alt="" loading="lazy" referrerPolicy="no-referrer" />
                   </button>
                 ))}
               </div>
+              <div className="splitMain">
+                <div className="splitTop">
+                  <span className="splitName">
+                    {zoomPhoto.name}
+                    {mark ? ' · ' + mark.toUpperCase() : ''}
+                  </span>
+                  <div className="splitNav">
+                    <button
+                      className="splitIconBtn"
+                      onClick={() => step(-1)}
+                      disabled={count < 2}
+                      aria-label="Previous photo"
+                    >
+                      ←
+                    </button>
+                    <span className="splitCount">
+                      {idx + 1} / {count}
+                    </span>
+                    <button
+                      className="splitIconBtn"
+                      onClick={() => step(1)}
+                      disabled={count < 2}
+                      aria-label="Next photo"
+                    >
+                      →
+                    </button>
+                    <button
+                      className="splitIconBtn"
+                      onClick={() => setZoomId(null)}
+                      aria-label="Close"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+                <div className="splitImageWrap">
+                  <img
+                    src={zoomPhoto.url}
+                    alt={zoomPhoto.name}
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="splitActions">
+                  {canDownload && album.driveFolderId && (
+                    <button
+                      className="splitDownload"
+                      onClick={() => downloadOne(zoomPhoto)}
+                      disabled={downloadingId === zoomPhoto.id}
+                    >
+                      {downloadingId === zoomPhoto.id ? 'Preparing…' : '⭳ Download photo'}
+                    </button>
+                  )}
+                  <div className="markRow splitMarks">
+                    {MARKS.map((m) => (
+                      <button
+                        key={m.type}
+                        className={
+                          'markBtn ' + m.type + (mark === m.type ? ' selected' : '')
+                        }
+                        disabled={album.locked}
+                        onClick={() => onMark(zoomPhoto.id, m.type)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {confirming && (
         <div className="modalBack">
