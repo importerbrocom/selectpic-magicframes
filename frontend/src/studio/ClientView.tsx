@@ -40,8 +40,6 @@ export function ClientView({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
 
-  // Request a sharper image when fewer photos share the row.
-  const gridWidth = columns === 1 ? 1600 : columns === 2 ? 1000 : 700;
   // Downloads are available by default (admin no longer toggles this).
   const canDownload = album.allowDownload !== false;
 
@@ -106,6 +104,22 @@ export function ClientView({
       list = list.filter((p) => !album.selections[p.id]);
     return list;
   }, [gallery.photos, filter, album.selections]);
+
+  // Photo shown in the split view. Defaults to the first visible photo.
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewPhoto: DrivePhoto | null =
+    visiblePhotos.find((p) => p.id === previewId) ?? visiblePhotos[0] ?? null;
+  const previewMark = previewPhoto ? album.selections[previewPhoto.id] : undefined;
+  const previewIdx = previewPhoto
+    ? visiblePhotos.findIndex((p) => p.id === previewPhoto.id)
+    : -1;
+  function stepPreview(d: number) {
+    const n = visiblePhotos.length;
+    if (n < 2 || previewIdx < 0) return;
+    setPreviewId(visiblePhotos[(previewIdx + d + n) % n].id);
+  }
+  const gridThumbSrc = (p: DrivePhoto) =>
+    album.driveFolderId ? bestImageUrl(p, 300) : (p.thumbnail ?? p.url);
 
   const zoomPhoto: DrivePhoto | null = zoomId
     ? (gallery.photos.find((p) => p.id === zoomId) ?? null)
@@ -272,94 +286,114 @@ export function ClientView({
           </div>
         </div>
 
-        <div
-          className={'photoGrid cols-' + columns}
-          style={{ ['--cols' as string]: String(columns) }}
-        >
-          {gallery.loadingPhotos ? (
-            <div className="empty" style={{ gridColumn: '1/-1', color: '#aaa' }}>
-              Loading photos…
-            </div>
-          ) : visiblePhotos.length === 0 ? (
-            <div className="empty" style={{ gridColumn: '1/-1', color: '#aaa' }}>
-              No photos in this view yet.
-            </div>
-          ) : (
-            visiblePhotos.map((p) => {
-              const mark = album.selections[p.id];
-              return (
-                <article
-                  className={'photoCard' + (mark ? ' marked' : '')}
+        <div className="pageSplit" style={{ ['--cols' as string]: String(columns) }}>
+          <div className="pageSplitThumbs">
+            {gallery.loadingPhotos ? (
+              <div className="empty" style={{ gridColumn: '1/-1', color: '#aaa' }}>
+                Loading photos…
+              </div>
+            ) : visiblePhotos.length === 0 ? (
+              <div className="empty" style={{ gridColumn: '1/-1', color: '#aaa' }}>
+                No photos in this view yet.
+              </div>
+            ) : (
+              visiblePhotos.map((p) => (
+                <button
                   key={p.id}
+                  className={
+                    'splitThumb' +
+                    (p.id === previewPhoto?.id ? ' active' : '') +
+                    (album.selections[p.id] ? ' marked' : '')
+                  }
+                  onClick={() => setPreviewId(p.id)}
+                  aria-label={p.name}
+                  title={p.name}
                 >
-                  <div className="photoThumb">
-                    <img
-                      className="photoOpen"
-                      src={
-                        album.driveFolderId
-                          ? bestImageUrl(p, gridWidth)
-                          : (p.thumbnail ?? p.url)
-                      }
-                      alt={p.name}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      role="button"
-                      tabIndex={0}
-                      title="Open photo"
-                      onClick={() => setZoomId(p.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setZoomId(p.id);
-                        }
-                      }}
-                    />
-                    {canDownload && album.driveFolderId && (
-                      <button
-                        className="dlBtn"
-                        aria-label={'Download ' + p.name}
-                        title="Download"
-                        disabled={downloadingId === p.id}
-                        onClick={() => downloadOne(p)}
-                      >
-                        {downloadingId === p.id ? '…' : '⭳'}
-                      </button>
-                    )}
+                  <img
+                    src={gridThumbSrc(p)}
+                    alt=""
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                  />
+                </button>
+              ))
+            )}
+          </div>
+
+          {previewPhoto && (
+            <div className="pageSplitMain">
+              <div className="splitTop">
+                <span className="splitName">
+                  {previewPhoto.name}
+                  {previewMark ? ' · ' + previewMark.toUpperCase() : ''}
+                </span>
+                <div className="splitNav">
+                  <button
+                    className="splitIconBtn"
+                    onClick={() => stepPreview(-1)}
+                    disabled={visiblePhotos.length < 2}
+                    aria-label="Previous photo"
+                  >
+                    ←
+                  </button>
+                  <span className="splitCount">
+                    {previewIdx + 1} / {visiblePhotos.length}
+                  </span>
+                  <button
+                    className="splitIconBtn"
+                    onClick={() => stepPreview(1)}
+                    disabled={visiblePhotos.length < 2}
+                    aria-label="Next photo"
+                  >
+                    →
+                  </button>
+                  <button
+                    className="splitIconBtn"
+                    onClick={() => setZoomId(previewPhoto.id)}
+                    aria-label="Zoom photo"
+                    title="Zoom"
+                  >
+                    ⌕
+                  </button>
+                </div>
+              </div>
+              <div className="pageSplitImage">
+                <img
+                  src={previewPhoto.url}
+                  alt={previewPhoto.name}
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <div className="splitActions">
+                {canDownload && album.driveFolderId && (
+                  <button
+                    className="splitDownload"
+                    onClick={() => downloadOne(previewPhoto)}
+                    disabled={downloadingId === previewPhoto.id}
+                  >
+                    {downloadingId === previewPhoto.id
+                      ? 'Preparing…'
+                      : '⭳ Download photo'}
+                  </button>
+                )}
+                <div className="markRow splitMarks">
+                  {MARKS.map((m) => (
                     <button
-                      className="zoomBtn"
-                      aria-label={'Zoom ' + p.name}
-                      onClick={() => setZoomId(p.id)}
+                      key={m.type}
+                      className={
+                        'markBtn ' +
+                        m.type +
+                        (previewMark === m.type ? ' selected' : '')
+                      }
+                      disabled={album.locked}
+                      onClick={() => onMark(previewPhoto.id, m.type)}
                     >
-                      ⌕
+                      {m.label}
                     </button>
-                    {mark && (
-                      <span className="photoBadge">{mark.toUpperCase()}</span>
-                    )}
-                  </div>
-                  <div className="photoMeta">
-                    <div className="photoName" title={p.name}>
-                      {p.name}
-                    </div>
-                    <div className="markRow">
-                      {MARKS.map((m) => (
-                        <button
-                          key={m.type}
-                          className={
-                            'markBtn ' +
-                            m.type +
-                            (mark === m.type ? ' selected' : '')
-                          }
-                          disabled={album.locked}
-                          onClick={() => onMark(p.id, m.type)}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </article>
-              );
-            })
+                  ))}
+                </div>
+              </div>
+            </div>
           )}
         </div>
 
