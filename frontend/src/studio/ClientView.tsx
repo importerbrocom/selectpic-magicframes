@@ -446,7 +446,7 @@ export function ClientView({
             }}
           >
             <div className="modal zoomModal splitModal">
-              <div className="splitThumbs">
+              <div className="pageSplitThumbs">
                 {visiblePhotos.map((p) => (
                   <button
                     key={p.id}
@@ -459,6 +459,12 @@ export function ClientView({
                     aria-label={p.name}
                   >
                     <img src={thumbSrc(p)} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                    <span className="thumbCheck" aria-hidden="true">
+                      {album.selections[p.id] ? '✓' : ''}
+                    </span>
+                    <span className="thumbHeart" aria-hidden="true">
+                      {album.selections[p.id] ? '♥' : '♡'}
+                    </span>
                   </button>
                 ))}
               </div>
