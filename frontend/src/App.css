@@ -2278,15 +2278,54 @@ a.selectedCard figcaption {
   min-height: 480px;
   margin-bottom: 24px;
 }
+/* Left column: three square cards per row, as in the reference layout. */
 .pageSplitThumbs {
-  width: 320px;
+  width: 420px;
   flex-shrink: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(var(--cols, 1), 1fr);
+  grid-template-columns: repeat(3, 1fr);
   align-content: start;
-  gap: 6px;
-  padding-right: 4px;
+  gap: 10px;
+  padding: 4px 8px 4px 2px;
+}
+.pageSplitThumbs .splitThumb {
+  border: 1px solid #3d392d;
+  border-radius: 6px;
+}
+.pageSplitThumbs .splitThumb.active {
+  border: 2px solid var(--gold2);
+}
+.pageSplitThumbs .thumbCheck,
+.pageSplitThumbs .thumbHeart {
+  position: absolute;
+  top: 7px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  border-radius: 4px;
+  z-index: 1;
+}
+.pageSplitThumbs .thumbCheck {
+  left: 7px;
+  border: 1px solid #ffffff90;
+  background: #080908aa;
+  color: var(--gold2);
+}
+.pageSplitThumbs .thumbHeart {
+  right: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #080908aa;
+  color: #fff;
+}
+.pageSplitThumbs .splitThumb.marked .thumbHeart {
+  color: var(--gold2);
 }
 .pageSplitMain {
   flex: 1;

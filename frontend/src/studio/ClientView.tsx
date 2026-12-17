@@ -36,7 +36,6 @@ export function ClientView({
   const gallery = useDriveGallery(album);
   const albumCover = useAlbumCover(album);
   const [filter, setFilter] = useState<PhotoFilter>('all');
-  const [columns, setColumns] = useState<1 | 2 | 4>(1);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
 
@@ -258,20 +257,6 @@ export function ClientView({
                 {downloadingAll ? 'Preparing…' : '⭳ Download all photos'}
               </button>
             )}
-            <div className="layoutButtons" title="Photos per row">
-              {([1, 2, 4] as const).map((n) => (
-                <button
-                  key={n}
-                  className={'layoutBtn' + (columns === n ? ' active' : '')}
-                  onClick={() => setColumns(n)}
-                  aria-label={n + ' per row'}
-                  title={n + ' per row'}
-                >
-                  <LayoutIcon cols={n} />
-                  <span>{n}</span>
-                </button>
-              ))}
-            </div>
             <div className="filterButtons">
               {FILTERS.map((f) => (
                 <button
@@ -286,7 +271,7 @@ export function ClientView({
           </div>
         </div>
 
-        <div className="pageSplit" style={{ ['--cols' as string]: String(columns) }}>
+        <div className="pageSplit">
           <div className="pageSplitThumbs">
             {gallery.loadingPhotos ? (
               <div className="empty" style={{ gridColumn: '1/-1', color: '#aaa' }}>
@@ -315,6 +300,12 @@ export function ClientView({
                     loading="lazy"
                     referrerPolicy="no-referrer"
                   />
+                  <span className="thumbCheck" aria-hidden="true">
+                    {album.selections[p.id] ? '✓' : ''}
+                  </span>
+                  <span className="thumbHeart" aria-hidden="true">
+                    {album.selections[p.id] ? '♥' : '♡'}
+                  </span>
                 </button>
               ))
             )}
@@ -588,38 +579,3 @@ export function ClientView({
   );
 }
 
-/** Small icon showing the per-row layout (1, 2 or 4 cells). */
-function LayoutIcon({ cols }: { cols: 1 | 2 | 4 }) {
-  const common = {
-    width: '15',
-    height: '15',
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': '2',
-    'aria-hidden': true,
-  };
-  if (cols === 1) {
-    return (
-      <svg {...common}>
-        <rect x="3" y="6" width="18" height="12" rx="1.5" />
-      </svg>
-    );
-  }
-  if (cols === 2) {
-    return (
-      <svg {...common}>
-        <rect x="3" y="6" width="8" height="12" rx="1.5" />
-        <rect x="13" y="6" width="8" height="12" rx="1.5" />
-      </svg>
-    );
-  }
-  return (
-    <svg {...common}>
-      <rect x="3" y="4" width="8" height="7" rx="1.2" />
-      <rect x="13" y="4" width="8" height="7" rx="1.2" />
-      <rect x="3" y="13" width="8" height="7" rx="1.2" />
-      <rect x="13" y="13" width="8" height="7" rx="1.2" />
-    </svg>
-  );
-}
