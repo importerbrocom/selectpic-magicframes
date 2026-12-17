@@ -294,6 +294,7 @@ export function ClientView({
                 >
                   <div className="photoThumb">
                     <img
+                      className="photoOpen"
                       src={
                         album.driveFolderId
                           ? bestImageUrl(p, gridWidth)
@@ -302,6 +303,16 @@ export function ClientView({
                       alt={p.name}
                       loading="lazy"
                       referrerPolicy="no-referrer"
+                      role="button"
+                      tabIndex={0}
+                      title="Open photo"
+                      onClick={() => setZoomId(p.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setZoomId(p.id);
+                        }
+                      }}
                     />
                     {canDownload && album.driveFolderId && (
                       <button

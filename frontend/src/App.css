@@ -2257,3 +2257,8 @@ a.selectedCard figcaption {
     flex-shrink: 0;
   }
 }
+
+/* Clicking a photo opens the split preview */
+.photoThumb img.photoOpen {
+  cursor: zoom-in;
+}
