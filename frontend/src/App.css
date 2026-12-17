@@ -2322,6 +2322,7 @@ a.selectedCard figcaption {
   max-height: 100%;
   object-fit: contain;
   display: block;
+  cursor: zoom-in;
 }
 
 /* Phone: same split layout as desktop. Thumbnails stay on the left, two per row. */
@@ -2339,6 +2340,8 @@ a.selectedCard figcaption {
   }
   .pageSplitThumbs .splitThumb {
     width: 100%;
+    /* Taller cards on phones (4:5), so each thumbnail is easy to tap. */
+    padding-bottom: 125%;
   }
   .zoomModal.splitModal {
     height: 90vh;
