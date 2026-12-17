@@ -350,9 +350,20 @@ export function ClientView({
               </div>
               <div className="pageSplitImage">
                 <img
+                  className="photoOpen"
                   src={previewPhoto.url}
                   alt={previewPhoto.name}
                   referrerPolicy="no-referrer"
+                  role="button"
+                  tabIndex={0}
+                  title="Open full screen"
+                  onClick={() => setZoomId(previewPhoto.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setZoomId(previewPhoto.id);
+                    }
+                  }}
                 />
               </div>
               <div className="splitActions">
