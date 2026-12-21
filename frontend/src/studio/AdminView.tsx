@@ -18,6 +18,7 @@ import { CoverImg } from './CoverImg';
 import { useAlbumEvents } from './useAlbumEvents';
 import { StaffView } from './StaffView';
 import { ProfileView, loadProfile } from './ProfileView';
+import { InstallAppButton } from './InstallAppButton';
 import { SettingsView } from './SettingsView';
 import type { Album, AdminTab, SelectionType, StaffMember } from './types';
 
@@ -406,6 +407,7 @@ export function AdminView({
         {/* Create */}
         <div className={'adminContent' + (tab === 'create' ? ' active' : '')}>
           <div className="panel formCard" style={{ maxWidth: 760 }}>
+            <InstallAppButton />
             <h2 className="sectionTitle">
               {editingId != null
                 ? 'Edit selection album'
