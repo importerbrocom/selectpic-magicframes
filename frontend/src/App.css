@@ -2354,3 +2354,12 @@ a.selectedCard figcaption {
     font-size: 12px;
   }
 }
+
+/* Admin: install-app button at the top of the New album form */
+.installApp {
+  margin-bottom: 14px;
+}
+.installHint {
+  max-width: 520px;
+  margin: 8px 0 0;
+}
