@@ -255,9 +255,12 @@ export function AdminView({
               ＋ Add staff
             </button>
           ) : tab === 'dashboard' || (tab === 'albums' && !detailAlbum) ? (
-            <button className="btn" onClick={openCreate}>
-              ＋ New Album
-            </button>
+            <div className="toplineActions">
+              <InstallAppButton />
+              <button className="btn" onClick={openCreate}>
+                ＋ New Album
+              </button>
+            </div>
           ) : null}
         </div>
 
@@ -407,7 +410,6 @@ export function AdminView({
         {/* Create */}
         <div className={'adminContent' + (tab === 'create' ? ' active' : '')}>
           <div className="panel formCard" style={{ maxWidth: 760 }}>
-            <InstallAppButton />
             <h2 className="sectionTitle">
               {editingId != null
                 ? 'Edit selection album'

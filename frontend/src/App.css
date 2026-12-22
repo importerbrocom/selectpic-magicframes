@@ -2370,3 +2370,27 @@ a.selectedCard figcaption {
   line-height: 1;
   margin-bottom: 14px;
 }
+
+/* Install app button beside + New Album (dashboard and albums) */
+.toplineActions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.toplineActions .installApp {
+  margin-bottom: 0;
+}
+.toplineActions .installHint {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 5;
+  width: 320px;
+  margin: 0;
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #e5e3dd;
+  border-radius: 8px;
+  box-shadow: 0 5px 20px #0002;
+}
