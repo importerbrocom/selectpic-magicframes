@@ -81,22 +81,6 @@ export function SettingsView({
 
   return (
     <div className="settingsPage">
-      {/* Database backup */}
-      <div className="panel profileCard">
-        <div className="backupIcon" aria-hidden="true">
-          💾
-        </div>
-        <h2 className="profileCardTitle">Database Backup</h2>
-        <p className="muted tiny" style={{ marginTop: -8, marginBottom: 16 }}>
-          Export a backup of your database.
-        </p>
-        <div className="detailActions">
-          <button className="btn outline" onClick={backup} disabled={backingUp}>
-            {backingUp ? 'Preparing…' : 'Download backup'}
-          </button>
-        </div>
-      </div>
-
       {/* Account */}
       <div className="panel profileCard">
         <h2 className="profileCardTitle">Account</h2>
@@ -124,6 +108,22 @@ export function SettingsView({
           </button>
           <button className="btn outline" onClick={onManageStaff}>
             Manage staff
+          </button>
+        </div>
+      </div>
+
+      {/* Database backup */}
+      <div className="panel profileCard">
+        <div className="backupIcon" aria-hidden="true">
+          💾
+        </div>
+        <h2 className="profileCardTitle">Database Backup</h2>
+        <p className="muted tiny" style={{ marginTop: -8, marginBottom: 16 }}>
+          Export a backup of your database.
+        </p>
+        <div className="detailActions">
+          <button className="btn outline" onClick={backup} disabled={backingUp}>
+            {backingUp ? 'Preparing…' : 'Download backup'}
           </button>
         </div>
       </div>
