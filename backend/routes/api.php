@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AlbumAccessController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DatabaseBackupController;
 use App\Http\Controllers\GoogleDriveController;
 use App\Http\Controllers\GoogleLoginController;
 use App\Http\Controllers\ImageSelectionController;
@@ -33,6 +34,7 @@ Route::middleware(['auth:sanctum', 'abilities:admin'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout']);
     Route::apiResource('projects', ProjectController::class);
     Route::get('drive/images', [GoogleDriveController::class, 'images']);
+    Route::get('admin/backup', [DatabaseBackupController::class, 'download']);
 });
 
 // --- Admin or a client who unlocked this album ------------------------
