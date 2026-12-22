@@ -7,7 +7,7 @@ import type {
   SelectionType,
   StaffMember,
 } from './studio/types';
-import { api, apiConfigured } from './studio/api';
+import { api, apiConfigured, saveAdminToken } from './studio/api';
 import { useToast } from './studio/useToast';
 import { LoginView } from './studio/LoginView';
 import { AdminView } from './studio/AdminView';
@@ -80,6 +80,14 @@ const hasClientLink = (() => {
   return l.slug !== undefined || l.id !== undefined;
 })();
 
+const GOOGLE_ERRORS: Record<string, string> = {
+  cancelled: 'Google sign-in was cancelled.',
+  not_configured: 'Google sign-in is not configured on the server yet.',
+  not_allowed: 'This Google account is not allowed to open the studio.',
+  no_account: 'No studio account exists for this Google email.',
+  unverified: 'Google did not confirm this email address.',
+};
+
 export default function App() {
   const [albums, setAlbums] = useState<Album[]>(() =>
     USE_API ? [] : loadAlbums(),
@@ -145,6 +153,19 @@ export default function App() {
     }
   }, [showToast]);
 
+  // On mount: load the client album (via link) or the admin album list.
+  // Google sign-in returns here with the result in the URL fragment.
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const googleToken = fragment.get('google_token');
+    const googleError = fragment.get('google_error');
+    if (!googleToken && !googleError) return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (googleToken) saveAdminToken(googleToken);
+    if (googleError) showToast(GOOGLE_ERRORS[googleError] ?? 'Google sign-in failed. Please try again.');
+  }, [showToast]);
+
+  // (existing mount effect follows)
   // On mount: load the client album (via link) or the admin album list.
   useEffect(() => {
     const link = parseClientLink();

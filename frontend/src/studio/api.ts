@@ -14,6 +14,16 @@ export function apiConfigured(): boolean {
   return Boolean(BASE);
 }
 
+/** Where the "Continue with Google" button sends the browser. */
+export function googleLoginUrl(): string {
+  return `${BASE}/api/auth/google/redirect`;
+}
+
+/** Store an admin token received from the Google sign-in redirect. */
+export function saveAdminToken(token: string): void {
+  safeSet(localStorage, ADMIN_KEY, token);
+}
+
 // --- Token storage ---------------------------------------------------------
 // Admin token persists across visits; album tokens live only for the tab.
 const ADMIN_KEY = 'mf.admin.token';

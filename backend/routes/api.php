@@ -3,6 +3,7 @@
 use App\Http\Controllers\AlbumAccessController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GoogleDriveController;
+use App\Http\Controllers\GoogleLoginController;
 use App\Http\Controllers\ImageSelectionController;
 use App\Http\Controllers\PhotoDownloadController;
 use App\Http\Controllers\ProjectController;
@@ -18,6 +19,10 @@ use Illuminate\Support\Facades\Route;
 */
 
 // --- Public -----------------------------------------------------------
+// Sign-in with Google (browser redirects, not JSON).
+Route::get('auth/google/redirect', [GoogleLoginController::class, 'redirect']);
+Route::get('auth/google/callback', [GoogleLoginController::class, 'callback']);
+
 Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
 Route::get('projects/by-slug/{slug}', [ProjectController::class, 'showBySlug']);
 Route::post('projects/by-slug/{slug}/unlock', [AlbumAccessController::class, 'unlock'])->middleware('throttle:10,1');

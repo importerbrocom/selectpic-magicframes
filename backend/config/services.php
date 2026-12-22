@@ -35,6 +35,20 @@ return [
         ],
     ],
 
+    // Sign-in with Google for studio admins (see GoogleLoginController).
+    'google_login' => [
+        'client_id' => env('GOOGLE_LOGIN_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_LOGIN_CLIENT_SECRET'),
+        // Must match the redirect URI registered in Google Cloud Console.
+        'redirect_uri' => env('GOOGLE_LOGIN_REDIRECT_URI'),
+        // Comma-separated list. Empty means nobody can sign in with Google.
+        'allowed_emails' => array_values(array_filter(array_map(
+            fn ($e) => strtolower(trim($e)),
+            explode(',', (string) env('GOOGLE_LOGIN_ALLOWED_EMAILS', ''))
+        ))),
+        'frontend_url' => env('FRONTEND_URL'),
+    ],
+
     'google' => [
         // Absolute path to a service account JSON key file (preferred for
         // private folders shared with the service account).
