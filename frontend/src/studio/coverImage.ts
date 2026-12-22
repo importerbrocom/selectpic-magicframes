@@ -1,15 +1,15 @@
 // Album cover preparation in the browser.
 //
-// Every cover is cropped to 3:2 and resized to the recommended size, then
-// encoded as JPEG. The server has no image tools, so this step is required.
-// JPEG XL is decoded here with a WebAssembly decoder that loads only when a
-// .jxl file is chosen, because most browsers cannot display JPEG XL.
+// The server has no image tools, so each cover is resized and encoded as a
+// JPEG here before upload. The longest side is at most COVER_LONG_SIDE px and
+// the aspect ratio is kept. JPEG XL is decoded with a WebAssembly decoder that
+// loads only when a .jxl file is chosen, because most browsers cannot display
+// JPEG XL.
 
-export const COVER_WIDTH = 2400;
-export const COVER_HEIGHT = 1600;
-export const COVER_RECOMMENDED = '2400 × 1600 px (3:2)';
-export const COVER_FORMATS = 'JPEG, PNG, WebP or JPEG XL';
-export const COVER_MAX_INPUT_MB = 25;
+export const COVER_LONG_SIDE = 1800;
+export const COVER_MIN_LONG_SIDE = 1200;
+export const COVER_MAX_INPUT_MB = 15;
+export const COVER_FORMATS = 'JPEG, PNG, WebP, JPEG XL (.jxl)';
 
 const MAX_OUTPUT_BYTES = 4.5 * 1024 * 1024;
 
@@ -56,14 +56,13 @@ function encode(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
 
 export interface PreparedCover {
   blob: Blob;
-  /** Original size, so the admin can be warned about small photos. */
-  sourceWidth: number;
-  sourceHeight: number;
+  width: number;
+  height: number;
 }
 
 /**
- * Crop to 3:2 (centred), resize to COVER_WIDTH × COVER_HEIGHT, and encode as
- * JPEG. Lowers the quality if the result is larger than the upload limit.
+ * Resize so the longest side is at most COVER_LONG_SIDE, keep the aspect
+ * ratio, and encode as JPEG. Rejects photos below COVER_MIN_LONG_SIDE.
  */
 export async function prepareCover(file: File): Promise<PreparedCover> {
   if (!isCoverFile(file)) {
@@ -73,23 +72,28 @@ export async function prepareCover(file: File): Promise<PreparedCover> {
   }
 
   const { source, width, height } = await loadSource(file);
-  const scale = Math.max(COVER_WIDTH / width, COVER_HEIGHT / height);
-  const cropW = COVER_WIDTH / scale;
-  const cropH = COVER_HEIGHT / scale;
-  const sx = (width - cropW) / 2;
-  const sy = (height - cropH) / 2;
+  const longest = Math.max(width, height);
+  if (longest < COVER_MIN_LONG_SIDE) {
+    throw new Error(
+      `This photo is ${width} × ${height} px. The minimum is ${COVER_MIN_LONG_SIDE} px on the longest side.`,
+    );
+  }
+
+  const scale = Math.min(1, COVER_LONG_SIDE / longest);
+  const outW = Math.round(width * scale);
+  const outH = Math.round(height * scale);
 
   const canvas = document.createElement('canvas');
-  canvas.width = COVER_WIDTH;
-  canvas.height = COVER_HEIGHT;
+  canvas.width = outW;
+  canvas.height = outH;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('This browser cannot prepare images.');
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, COVER_WIDTH, COVER_HEIGHT);
+  ctx.drawImage(source, 0, 0, width, height, 0, 0, outW, outH);
 
-  let blob = await encode(canvas, 0.82);
+  let blob = await encode(canvas, 0.85);
   if (blob.size > MAX_OUTPUT_BYTES) blob = await encode(canvas, 0.7);
 
-  return { blob, sourceWidth: width, sourceHeight: height };
+  return { blob, width: outW, height: outH };
 }

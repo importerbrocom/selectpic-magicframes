@@ -16,7 +16,8 @@ import {
 import { photos } from './data';
 import { CoverImg } from './CoverImg';
 import { CoverUploader } from './CoverUploader';
-import { COVER_FORMATS, COVER_RECOMMENDED } from './coverImage';
+import { useAlbumCover } from './useAlbumCover';
+import { COVER_FORMATS, COVER_LONG_SIDE, COVER_MAX_INPUT_MB, COVER_MIN_LONG_SIDE } from './coverImage';
 import { useAlbumEvents } from './useAlbumEvents';
 import { StaffView } from './StaffView';
 import { ProfileView, loadProfile } from './ProfileView';
@@ -65,6 +66,28 @@ function albumMeta(a: Album): string {
   return `${photoPart} · ${selPart}`;
 }
 
+/** Shows the cover image, or a caption when there is none. */
+function CoverPreview({ src, caption }: { src: string; caption?: string }) {
+  if (!src) return <span className="muted tiny">{caption ?? 'No cover yet.'}</span>;
+  return (
+    <>
+      <img className="coverPreviewImg" src={src} alt="Cover preview" referrerPolicy="no-referrer" />
+      <span className="muted tiny">{caption ?? 'Current cover'}</span>
+    </>
+  );
+}
+
+/** Preview that falls back to the first Drive photo when no cover is set. */
+function AutoCoverPreview({ src, album }: { src: string; album: Album }) {
+  const auto = useAlbumCover({ ...album, cover: src });
+  return (
+    <CoverPreview
+      src={auto}
+      caption={src ? 'Current cover' : 'First gallery photo (automatic, because no cover is set)'}
+    />
+  );
+}
+
 export function AdminView({
   albums,
   staff,
@@ -83,6 +106,7 @@ export function AdminView({
   const [search, setSearch] = useState('');
   const [detailId, setDetailId] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const editingAlbum = editingId != null ? (albums.find((a) => a.id === editingId) ?? null) : null;
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [addingStaff, setAddingStaff] = useState(false);
 
@@ -92,6 +116,7 @@ export function AdminView({
   const [newPassword, setNewPassword] = useState('');
   const [newDriveLink, setNewDriveLink] = useState('');
   const [newCover, setNewCover] = useState('');
+  const [coverLink, setCoverLink] = useState('');
 
   const statusCounts = useMemo(() => {
     let awaiting = 0;
@@ -470,33 +495,69 @@ export function AdminView({
 
               <div className="field">
                 <label>Cover image URL (optional)</label>
-                <input
-                  placeholder="https://… (direct image or Drive file link)"
-                  value={newCover}
-                  onChange={(e) => setNewCover(e.target.value)}
-                />
                 <span className="muted tiny">
-                  Recommended size: <b>{COVER_RECOMMENDED}</b>. Formats:{' '}
-                  {COVER_FORMATS}. Paste a direct image link, or a Google Drive{' '}
-                  <b>file</b> link shared as “Anyone with the link”. Google Photos
-                  album links won’t work. Leave empty to use the first Drive
-                  photo.
+                  Formats: {COVER_FORMATS}. Maximum file size: {COVER_MAX_INPUT_MB} MB.
+                  Minimum size: {COVER_MIN_LONG_SIDE} px on the longest side.
+                  Recommended: {COVER_LONG_SIDE} px or wider, landscape (3:2 or 16:9).
+                  The server stores it as a JPEG with at most {COVER_LONG_SIDE} px on
+                  the longest side.
                 </span>
-              </div>
-              <div className="field">
-                <label>Upload a cover photo</label>
-                <CoverUploader
-                  albumId={editingId ?? undefined}
-                  showToast={showToast}
-                  onUploaded={(url) => {
-                    setNewCover(url);
-                    if (editingId != null) onUpdateAlbum(editingId, { cover: url });
-                  }}
-                />
-                <span className="muted tiny">
-                  If no cover is set, the first photo from the Drive folder is
-                  used automatically.
-                </span>
+                <div className="coverPreviewBox">
+                  {editingAlbum ? (
+                    <AutoCoverPreview src={newCover} album={editingAlbum} />
+                  ) : (
+                    <CoverPreview src={newCover} caption="No cover yet. The first Drive photo will be used." />
+                  )}
+                </div>
+                <div className="coverSources">
+                  <div className="coverSource">
+                    <div className="coverSourceTitle">Upload a file</div>
+                    <CoverUploader
+                      albumId={editingId ?? undefined}
+                      showToast={showToast}
+                      onUploaded={(url) => {
+                        setNewCover(url);
+                        if (editingId != null) onUpdateAlbum(editingId, { cover: url });
+                      }}
+                    />
+                  </div>
+                  <div className="coverSource">
+                    <div className="coverSourceTitle">Or paste a link</div>
+                    <div className="coverLinkRow">
+                      <input
+                        placeholder="Google Drive file link"
+                        value={coverLink}
+                        onChange={(e) => setCoverLink(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn outline small"
+                        onClick={() => {
+                          const url = normalizeCoverUrl(coverLink.trim());
+                          if (!url) {
+                            showToast('Paste a Google Drive file link or a direct image link.');
+                            return;
+                          }
+                          setNewCover(url);
+                          setCoverLink('');
+                          showToast('Cover link set. Save the album to keep it.');
+                        }}
+                      >
+                        Import
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                {newCover && (
+                  <button
+                    type="button"
+                    className="btn outline small"
+                    style={{ alignSelf: 'flex-start' }}
+                    onClick={() => setNewCover('')}
+                  >
+                    Remove cover
+                  </button>
+                )}
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button className="btn goldbtn">
