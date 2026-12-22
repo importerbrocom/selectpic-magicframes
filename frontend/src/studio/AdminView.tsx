@@ -256,9 +256,9 @@ export function AdminView({
           ))}
         </nav>
         <div className="sideBottom">
-          <b>Studio Admin</b>
+          <b>{loadProfile().name}</b>
           <div className="muted tiny" style={{ marginTop: 4 }}>
-            admin@magicframes.test
+            {loadProfile().email}
           </div>
           <button className="logout" onClick={onLogout}>
             Logout
