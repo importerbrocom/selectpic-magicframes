@@ -2413,3 +2413,41 @@ a.selectedCard figcaption {
 .coverNote {
   color: #9a6b1f;
 }
+
+/* Cover field: preview and upload / link sources */
+.coverPreviewBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+.coverPreviewImg {
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+  border-radius: 10px;
+  display: block;
+}
+.coverSources {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-bottom: 10px;
+}
+.coverSourceTitle {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.coverLinkRow {
+  display: flex;
+  gap: 8px;
+}
+.coverLinkRow input {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .coverSources {
+    grid-template-columns: 1fr;
+  }
+}
