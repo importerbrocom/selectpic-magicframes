@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { downloadDatabaseBackup } from './api';
 import {
   loadSocialLinks,
   saveSocialLinks,
@@ -51,6 +52,20 @@ export function SettingsView({
     setLinks((prev) => ({ ...prev, [key]: value }));
   }
 
+  const [backingUp, setBackingUp] = useState(false);
+
+  async function backup() {
+    setBackingUp(true);
+    try {
+      await downloadDatabaseBackup();
+      showToast('Database backup downloaded.');
+    } catch (e) {
+      showToast((e as Error).message);
+    } finally {
+      setBackingUp(false);
+    }
+  }
+
   function save(e: FormEvent) {
     e.preventDefault();
     const trimmed: SocialLinks = {
@@ -66,6 +81,22 @@ export function SettingsView({
 
   return (
     <div className="settingsPage">
+      {/* Database backup */}
+      <div className="panel profileCard">
+        <div className="backupIcon" aria-hidden="true">
+          💾
+        </div>
+        <h2 className="profileCardTitle">Database Backup</h2>
+        <p className="muted tiny" style={{ marginTop: -8, marginBottom: 16 }}>
+          Export a backup of your database.
+        </p>
+        <div className="detailActions">
+          <button className="btn outline" onClick={backup} disabled={backingUp}>
+            {backingUp ? 'Preparing…' : 'Download backup'}
+          </button>
+        </div>
+      </div>
+
       {/* Account */}
       <div className="panel profileCard">
         <h2 className="profileCardTitle">Account</h2>

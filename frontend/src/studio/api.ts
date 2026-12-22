@@ -293,3 +293,39 @@ export const api = {
     );
   },
 };
+
+/**
+ * Download a copy of the database (admin only). The file is saved in the
+ * browser; the server keeps no copy.
+ */
+export async function downloadDatabaseBackup(): Promise<void> {
+  if (!BASE) throw new Error('Backups need the backend API (VITE_API_BASE_URL).');
+
+  const res = await fetch(`${BASE}/api/admin/backup`, {
+    headers: { Accept: '*/*', ...authHeader() },
+  });
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('Your session has expired. Please log in again.');
+    }
+    let message = `Backup failed (HTTP ${res.status}).`;
+    try {
+      const body = await res.json();
+      message = body.message ?? message;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(message);
+  }
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `magicframes-backup-${stamp}.sqlite`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}

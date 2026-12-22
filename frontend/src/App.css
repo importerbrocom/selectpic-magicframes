@@ -2363,3 +2363,10 @@ a.selectedCard figcaption {
   max-width: 520px;
   margin: 8px 0 0;
 }
+
+/* Settings: database backup card icon */
+.backupIcon {
+  font-size: 40px;
+  line-height: 1;
+  margin-bottom: 14px;
+}
