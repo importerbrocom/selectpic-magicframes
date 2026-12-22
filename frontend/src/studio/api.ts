@@ -329,3 +329,31 @@ export async function downloadDatabaseBackup(): Promise<void> {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
+
+/** Upload a prepared JPEG cover for an album. Returns the new cover URL. */
+export async function uploadAlbumCover(albumId: number, jpeg: Blob): Promise<string> {
+  if (!BASE) throw new Error('Uploads need the backend API (VITE_API_BASE_URL).');
+  const form = new FormData();
+  form.append('cover', jpeg, 'cover.jpg');
+
+  const res = await fetch(`${BASE}/api/projects/${albumId}/cover`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', ...authHeader() },
+    body: form,
+  });
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('Your session has expired. Please log in again.');
+    }
+    let message = `Upload failed (HTTP ${res.status}).`;
+    try {
+      const body = await res.json();
+      message = body.message ?? message;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(message);
+  }
+  const body = (await res.json()) as { cover: string };
+  return body.cover;
+}

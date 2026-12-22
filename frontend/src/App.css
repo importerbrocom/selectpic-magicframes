@@ -2394,3 +2394,22 @@ a.selectedCard figcaption {
   border-radius: 8px;
   box-shadow: 0 5px 20px #0002;
 }
+
+/* Album cover uploader (Create / Edit album form) */
+.coverUploader {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.coverUploaderRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.coverUploader label.btn.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.coverNote {
+  color: #9a6b1f;
+}
