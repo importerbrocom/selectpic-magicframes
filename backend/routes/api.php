@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AlbumAccessController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CoverController;
 use App\Http\Controllers\DatabaseBackupController;
 use App\Http\Controllers\GoogleDriveController;
 use App\Http\Controllers\GoogleLoginController;
@@ -35,7 +36,11 @@ Route::middleware(['auth:sanctum', 'abilities:admin'])->group(function () {
     Route::apiResource('projects', ProjectController::class);
     Route::get('drive/images', [GoogleDriveController::class, 'images']);
     Route::get('admin/backup', [DatabaseBackupController::class, 'download']);
+    Route::post('projects/{project}/cover', [CoverController::class, 'store']);
 });
+
+// Album cover photos (public, like the cover shown on the share link).
+Route::get('covers/{file}', [CoverController::class, 'show']);
 
 // --- Admin or a client who unlocked this album ------------------------
 Route::middleware(['auth:sanctum', 'project.access'])->group(function () {

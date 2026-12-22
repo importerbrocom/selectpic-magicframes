@@ -15,6 +15,7 @@ import {
 } from './drive';
 import { photos } from './data';
 import { CoverImg } from './CoverImg';
+import { CoverUploader } from './CoverUploader';
 import { useAlbumEvents } from './useAlbumEvents';
 import { StaffView } from './StaffView';
 import { ProfileView, loadProfile } from './ProfileView';
@@ -477,6 +478,21 @@ export function AdminView({
                   Paste a direct image link, or a Google Drive <b>file</b> link
                   shared as “Anyone with the link”. Google Photos album links
                   won’t work. Leave empty to use the first Drive photo.
+                </span>
+              </div>
+              <div className="field">
+                <label>Upload a cover photo</label>
+                <CoverUploader
+                  albumId={editingId ?? undefined}
+                  showToast={showToast}
+                  onUploaded={(url) => {
+                    setNewCover(url);
+                    if (editingId != null) onUpdateAlbum(editingId, { cover: url });
+                  }}
+                />
+                <span className="muted tiny">
+                  If no cover is set, the first photo from the Drive folder is
+                  used automatically.
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
