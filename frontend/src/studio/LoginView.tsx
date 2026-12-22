@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { BrandMark } from './BrandMark';
-import { apiConfigured } from './api';
+import { apiConfigured, googleLoginUrl } from './api';
 
 interface LoginViewProps {
   onLogin: (email: string, password: string) => void | Promise<void>;
@@ -117,7 +117,13 @@ export function LoginView({ onLogin, showToast }: LoginViewProps) {
           <button
             className="googleBtn"
             type="button"
-            onClick={() => showToast('Google sign-in needs OAuth configuration.')}
+            onClick={() => {
+              if (!apiConfigured()) {
+                showToast('Google sign-in needs the backend API.');
+                return;
+              }
+              window.location.href = googleLoginUrl();
+            }}
           >
             <GoogleIcon />
             Continue with Google
