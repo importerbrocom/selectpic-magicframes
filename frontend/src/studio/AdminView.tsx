@@ -16,6 +16,7 @@ import {
 import { photos } from './data';
 import { CoverImg } from './CoverImg';
 import { CoverUploader } from './CoverUploader';
+import { COVER_FORMATS, COVER_RECOMMENDED } from './coverImage';
 import { useAlbumEvents } from './useAlbumEvents';
 import { StaffView } from './StaffView';
 import { ProfileView, loadProfile } from './ProfileView';
@@ -475,9 +476,11 @@ export function AdminView({
                   onChange={(e) => setNewCover(e.target.value)}
                 />
                 <span className="muted tiny">
-                  Paste a direct image link, or a Google Drive <b>file</b> link
-                  shared as “Anyone with the link”. Google Photos album links
-                  won’t work. Leave empty to use the first Drive photo.
+                  Recommended size: <b>{COVER_RECOMMENDED}</b>. Formats:{' '}
+                  {COVER_FORMATS}. Paste a direct image link, or a Google Drive{' '}
+                  <b>file</b> link shared as “Anyone with the link”. Google Photos
+                  album links won’t work. Leave empty to use the first Drive
+                  photo.
                 </span>
               </div>
               <div className="field">
