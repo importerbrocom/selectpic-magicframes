@@ -36,6 +36,7 @@ Route::middleware(['auth:sanctum', 'abilities:admin'])->group(function () {
     Route::apiResource('projects', ProjectController::class);
     Route::get('drive/images', [GoogleDriveController::class, 'images']);
     Route::get('admin/backup', [DatabaseBackupController::class, 'download']);
+    Route::post('admin/backup/import', [DatabaseBackupController::class, 'import']);
     Route::post('projects/{project}/cover', [CoverController::class, 'store']);
 });
 
