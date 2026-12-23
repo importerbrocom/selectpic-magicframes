@@ -2451,3 +2451,15 @@ a.selectedCard figcaption {
     grid-template-columns: 1fr;
   }
 }
+
+/* Zoom view fills the whole screen when a photo is opened */
+.modalBack.fullView {
+  padding: 0;
+}
+.zoomModal.splitModal.fullView {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: 100vh;
+  border-radius: 0;
+}

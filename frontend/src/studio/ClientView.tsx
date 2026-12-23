@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { BrandMark } from './BrandMark';
 import { SocialIcons } from './SocialIcons';
 import { selectionCounts } from './helpers';
@@ -86,6 +86,15 @@ export function ClientView({
     }
   }
   const [zoomId, setZoomId] = useState<string | null>(null);
+  const zoomRef = useRef<HTMLDivElement>(null);
+  /** Browser full-screen mode for the zoom view (Esc also exits). */
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void zoomRef.current?.requestFullscreen?.();
+    }
+  }
   const [confirming, setConfirming] = useState(false);
 
   const counts = selectionCounts(album);
@@ -451,12 +460,12 @@ export function ClientView({
         const mark = album.selections[zoomPhoto.id];
         return (
           <div
-            className="modalBack"
+            className="modalBack fullView"
             onClick={(e) => {
               if (e.target === e.currentTarget) setZoomId(null);
             }}
           >
-            <div className="modal zoomModal splitModal">
+            <div className="modal zoomModal splitModal fullView" ref={zoomRef}>
               <div className="pageSplitThumbs">
                 {visiblePhotos.map((p) => (
                   <button
@@ -504,6 +513,14 @@ export function ClientView({
                       aria-label="Next photo"
                     >
                       →
+                    </button>
+                    <button
+                      className="splitIconBtn"
+                      onClick={toggleFullscreen}
+                      aria-label="Full screen"
+                      title="Full screen"
+                    >
+                      ⛶
                     </button>
                     <button
                       className="splitIconBtn"
