@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { downloadDatabaseBackup } from './api';
+import { downloadDatabaseBackup, importDatabaseBackup } from './api';
 import {
   loadSocialLinks,
   saveSocialLinks,
@@ -53,6 +53,29 @@ export function SettingsView({
   }
 
   const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+
+  async function restore(file: File | undefined) {
+    if (!file) return;
+    const ok = window.confirm(
+      'Restore this backup?\n\nAll albums, selections and staff accounts will be replaced by the backup. A copy of the current database is saved on the server first.',
+    );
+    if (!ok) return;
+    setRestoring(true);
+    try {
+      const result = await importDatabaseBackup(file);
+      showToast(
+        `Restored: ${result.projects} albums, ${result.selections} selections. Please log in again.`,
+      );
+      // The restored database may not have this session, so sign in again.
+      localStorage.removeItem('mf.admin.token');
+      setTimeout(() => window.location.reload(), 2500);
+    } catch (e) {
+      showToast((e as Error).message);
+    } finally {
+      setRestoring(false);
+    }
+  }
 
   async function backup() {
     setBackingUp(true);
@@ -125,6 +148,28 @@ export function SettingsView({
           <button className="btn outline" onClick={backup} disabled={backingUp}>
             {backingUp ? 'Preparing…' : 'Download backup'}
           </button>
+        </div>
+        <div className="backupRestore">
+          <div className="coverSourceTitle">Restore from a backup</div>
+          <span className="muted tiny">
+            Replaces all albums and selections with the backup file. A copy of
+            the current database is kept on the server first.
+          </span>
+          <div>
+            <label className={'btn outline small' + (restoring ? ' disabled' : '')}>
+              {restoring ? 'Restoring…' : 'Choose backup file'}
+              <input
+                type="file"
+                accept=".sqlite,.db,application/vnd.sqlite3,application/octet-stream"
+                disabled={restoring}
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  void restore(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
         </div>
       </div>
 

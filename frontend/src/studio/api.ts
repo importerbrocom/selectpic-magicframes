@@ -357,3 +357,39 @@ export async function uploadAlbumCover(albumId: number, jpeg: Blob): Promise<str
   const body = (await res.json()) as { cover: string };
   return body.cover;
 }
+
+export interface RestoreResult {
+  projects: number;
+  selections: number;
+  safety_copy: string;
+}
+
+/**
+ * Replace the live database with an uploaded backup (admin only). The server
+ * keeps a copy of the current database first.
+ */
+export async function importDatabaseBackup(file: File): Promise<RestoreResult> {
+  if (!BASE) throw new Error('Restore needs the backend API (VITE_API_BASE_URL).');
+  const form = new FormData();
+  form.append('database', file, file.name);
+
+  const res = await fetch(`${BASE}/api/admin/backup/import`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', ...authHeader() },
+    body: form,
+  });
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('Your session has expired. Please log in again.');
+    }
+    let message = `Restore failed (HTTP ${res.status}).`;
+    try {
+      const body = await res.json();
+      message = body.message ?? message;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as RestoreResult;
+}

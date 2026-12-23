@@ -2463,3 +2463,13 @@ a.selectedCard figcaption {
   max-height: 100vh;
   border-radius: 0;
 }
+
+/* Settings: restore from backup */
+.backupRestore {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #ece9e2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
