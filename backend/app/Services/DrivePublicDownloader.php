@@ -18,7 +18,7 @@ use RuntimeException;
 class DrivePublicDownloader
 {
     private const BASE = 'https://drive.google.com/uc?export=download';
-    private const PARALLEL = 3;
+    private const PARALLEL = 8;
 
     private const USERCONTENT = 'https://drive.usercontent.google.com/download';
 
