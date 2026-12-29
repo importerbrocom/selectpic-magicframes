@@ -223,9 +223,17 @@ class PhotoDownloadController extends Controller
 
         // Confirm the archive opens and lists every photo before sending it.
         $check = new ZipArchive();
-        $valid = $check->open($zipPath) === true && $check->numFiles === $added;
-        $check->close();
+        $openCode = $check->open($zipPath);
+        $valid = $openCode === true && $check->numFiles === $added;
+        if ($openCode === true) {
+            $check->close();
+        }
         if (! $valid) {
+            Log::error('ZIP verification failed', [
+                'expected' => $added,
+                'open_code' => $openCode,
+                'size' => is_file($zipPath) ? filesize($zipPath) : null,
+            ]);
             @unlink($zipPath);
             Log::error('ZIP verification failed', ['expected' => $added]);
 
@@ -373,9 +381,17 @@ class PhotoDownloadController extends Controller
         $writer->close();
 
         $check = new ZipArchive();
-        $valid = $check->open($zipPath) === true && $check->numFiles === $added;
-        $check->close();
+        $openCode = $check->open($zipPath);
+        $valid = $openCode === true && $check->numFiles === $added;
+        if ($openCode === true) {
+            $check->close();
+        }
         if (! $valid) {
+            Log::error('ZIP verification failed', [
+                'expected' => $added,
+                'open_code' => $openCode,
+                'size' => is_file($zipPath) ? filesize($zipPath) : null,
+            ]);
             $this->deleteJob($data['job']);
             Log::error('ZIP verification failed', ['expected' => $added]);
 
