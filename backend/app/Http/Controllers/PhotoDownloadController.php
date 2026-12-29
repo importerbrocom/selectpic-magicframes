@@ -15,6 +15,10 @@ use ZipArchive;
 
 class PhotoDownloadController extends Controller
 {
+    /** Photos fetched at once, and the time budget per request in seconds. */
+    private const GROUP = 4;
+    private const BUDGET_SECONDS = 15;
+
     public function __construct(private DrivePublicDownloader $downloader)
     {
     }
@@ -300,41 +304,51 @@ class PhotoDownloadController extends Controller
         }
 
         $writer = null;
+        $processed = 0;
         try {
             $writer = new ZipStreamWriter($zipPath, $state);
 
-            // Fetch the whole batch at once, then add the files in order.
-            $targets = [];
-            foreach ($data['files'] as $f) {
-                $targets[$f['file_id']] = $base.'/'.uniqid('mfpart_', true);
-            }
-            try {
-                $got = $this->downloader->downloadManyToFiles($targets);
-            } catch (Throwable) {
-                $got = [];
-            }
-
-            foreach ($data['files'] as $f) {
-                $id = $f['file_id'];
-                $part = $targets[$id];
-                if (! isset($got[$id])) {
-                    // Not fetched in parallel (e.g. a large-file confirmation page).
-                    try {
-                        $ok = $this->downloader->downloadToFile($id, $part);
-                    } catch (Throwable) {
-                        $ok = false;
-                    }
-                    if (! $ok || ! is_file($part) || filesize($part) === 0) {
-                        @unlink($part);
-                        continue;
-                    }
+            // Fetch in small groups and stop after a short time budget. A
+            // request that runs past the host's limit is killed silently, so
+            // the page sends the rest in the next request.
+            $started = microtime(true);
+            foreach (array_chunk($data['files'], self::GROUP) as $chunk) {
+                if ($processed > 0 && (microtime(true) - $started) > self::BUDGET_SECONDS) {
+                    break;
                 }
 
-                $name = $this->withExtensionFromFile($f['file_name'] ?? $id, $part);
-                $name = $this->uniqueName($name, $state['seq'], $state['used']);
-                $writer->addFile($name, $part);
-                @unlink($part);
-                $state['seq']++;
+                $targets = [];
+                foreach ($chunk as $f) {
+                    $targets[$f['file_id']] = $base.'/'.uniqid('mfpart_', true);
+                }
+                try {
+                    $got = $this->downloader->downloadManyToFiles($targets);
+                } catch (Throwable) {
+                    $got = [];
+                }
+
+                foreach ($chunk as $f) {
+                    $id = $f['file_id'];
+                    $part = $targets[$id];
+                    if (! isset($got[$id])) {
+                        try {
+                            $ok = $this->downloader->downloadToFile($id, $part);
+                        } catch (Throwable) {
+                            $ok = false;
+                        }
+                        if (! $ok || ! is_file($part) || filesize($part) === 0) {
+                            @unlink($part);
+                            continue;
+                        }
+                    }
+
+                    $name = $this->withExtensionFromFile($f['file_name'] ?? $id, $part);
+                    $name = $this->uniqueName($name, $state['seq'], $state['used']);
+                    $writer->addFile($name, $part);
+                    @unlink($part);
+                    $state['seq']++;
+                }
+                $processed += count($chunk);
             }
 
             $state = array_merge($state, $writer->state());
@@ -351,7 +365,10 @@ class PhotoDownloadController extends Controller
 
         $this->saveJob($data['job'], $state);
 
-        return response()->json(['added' => count($state['records'])]);
+        return response()->json([
+            'added' => count($state['records']),
+            'processed' => $processed,
+        ]);
     }
 
     /** Resumable ZIP, step 3: write the archive index and check the result. */

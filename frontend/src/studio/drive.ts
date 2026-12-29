@@ -354,10 +354,14 @@ export async function downloadSelectedZip(
   const job = String(started.job ?? '');
   if (!job) throw new Error('The download could not be started.');
 
-  for (let i = 0; i < files.length; i += ZIP_BATCH) {
-    const batch = files.slice(i, i + ZIP_BATCH);
-    await post('step', { job, files: batch });
-    onProgress?.(Math.min(i + batch.length, files.length), files.length);
+  // The server may finish only part of a batch within its time budget and
+  // reports how many photos it handled; the rest go in the next request.
+  let index = 0;
+  while (index < files.length) {
+    const batch = files.slice(index, index + ZIP_BATCH);
+    const res = await post('step', { job, files: batch });
+    index += Math.max(1, Number(res.processed ?? batch.length));
+    onProgress?.(Math.min(index, files.length), files.length);
   }
 
   const finished = await post('finish', { job });
