@@ -7,6 +7,7 @@ use App\Services\ZipStreamWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 use ZipArchive;
@@ -128,7 +129,7 @@ class PhotoDownloadController extends Controller
      * The files are PUBLIC Drive files; no Google credentials are required.
      * Returns 422 JSON if none of the files could be fetched.
      */
-    public function zip(Request $request): StreamedResponse|JsonResponse
+    public function zip(Request $request): BinaryFileResponse|JsonResponse
     {
         $data = $request->validate([
             'album' => ['nullable', 'string', 'max:255'],
@@ -166,20 +167,19 @@ class PhotoDownloadController extends Controller
 
         $files = $data['files'];
 
-        // Stream the ZIP straight to the browser as each photo is fetched.
-        // Bytes start flowing immediately and nothing accumulates, so a large
-        // event can't hit the web server's request timeout or exhaust memory.
-        $response = new StreamedResponse(function () use ($files, $base) {
-            @set_time_limit(0);
-            // Turn off any output buffering so bytes stream out immediately.
-            while (ob_get_level() > 0) {
-                @ob_end_flush();
-            }
-            $writer = new ZipStreamWriter();
+        // Build the whole archive on disk first. Streaming it straight to the
+        // browser left a cut-off ZIP (no central directory) whenever the
+        // request was interrupted, and Windows and Mac report that as invalid.
+        $zipPath = $base.'/zip_'.uniqid('', true).'.zip';
+        $added = 0;
+        $writer = null;
+
+        try {
+            $writer = new ZipStreamWriter($zipPath);
             $used = [];
 
             foreach ($files as $i => $f) {
-                $part = $base . '/' . uniqid('mfpart_', true);
+                $part = $base.'/'.uniqid('mfpart_', true);
                 try {
                     $ok = $this->downloader->downloadToFile($f['file_id'], $part);
                 } catch (Throwable) {
@@ -194,31 +194,49 @@ class PhotoDownloadController extends Controller
                 $name = $this->withExtensionFromFile($rawName, $part);
                 $name = $this->uniqueName($name, $i, $used);
 
-                try {
-                    $writer->addFile($name, $part);
-                } catch (Throwable $e) {
-                    Log::error('ZIP stream add failed: ' . $e->getMessage());
-                }
+                $writer->addFile($name, $part);
                 @unlink($part);
-
-                // Push bytes to the client now so the connection stays active.
-                @ob_flush();
-                @flush();
             }
 
+            $added = $writer->count();
             $writer->finish();
-        });
+            $writer->close();
+            $writer = null;
+        } catch (Throwable $e) {
+            $writer?->close();
+            @unlink($zipPath);
+            Log::error('ZIP build failed: '.$e->getMessage());
 
-        $response->headers->set('Content-Type', 'application/zip');
-        $response->headers->set(
-            'Content-Disposition',
-            'attachment; filename="' . $zipName . '"'
-        );
-        // Disable proxy/server buffering so bytes reach the client immediately.
-        $response->headers->set('X-Accel-Buffering', 'no');
-        $response->headers->set('Cache-Control', 'no-store');
+            return response()->json([
+                'message' => 'The download could not be built. Please try again, or download fewer photos at a time.',
+            ], 500);
+        }
 
-        return $response;
+        if ($added === 0) {
+            @unlink($zipPath);
+
+            return response()->json([
+                'message' => 'None of these photos could be downloaded. Make sure the Drive folder is shared “Anyone with the link”.',
+            ], 422);
+        }
+
+        // Confirm the archive opens and lists every photo before sending it.
+        $check = new ZipArchive();
+        $valid = $check->open($zipPath) === true && $check->numFiles === $added;
+        $check->close();
+        if (! $valid) {
+            @unlink($zipPath);
+            Log::error('ZIP verification failed', ['expected' => $added]);
+
+            return response()->json([
+                'message' => 'The download could not be verified. Please try again.',
+            ], 500);
+        }
+
+        return response()->download($zipPath, $zipName, [
+            'Content-Type' => 'application/zip',
+            'Cache-Control' => 'no-store',
+        ])->deleteFileAfterSend(true);
     }
 
     /**

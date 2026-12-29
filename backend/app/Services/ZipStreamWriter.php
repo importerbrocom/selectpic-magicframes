@@ -5,15 +5,12 @@ namespace App\Services;
 use RuntimeException;
 
 /**
- * Minimal streaming ZIP writer that emits a valid archive to php://output as
- * files are added, without ever holding a whole file (or the whole archive)
- * in memory. Uses the STORE method (no compression) — wedding photos are
- * already compressed, so this costs nothing and lets us stream.
+ * Minimal ZIP writer. Files are added one at a time, and their bytes are
+ * copied in chunks, so no whole photo is held in memory. Uses the STORE method
+ * (no compression), since photos are already compressed.
  *
- * Why not ZipArchive? ZipArchive::close() buffers everything and only writes
- * at the end, which both exhausts memory and delays the first byte until the
- * whole gallery is fetched — on shared hosting that trips the web server's
- * request timeout. Streaming keeps the connection active and memory flat.
+ * Writes to a file path. The caller finishes the archive, checks it, and only
+ * then sends it, so a cut-off request can never leave a half-written ZIP.
  */
 class ZipStreamWriter
 {
@@ -24,9 +21,9 @@ class ZipStreamWriter
 
     private mixed $out;
 
-    public function __construct()
+    public function __construct(string $target)
     {
-        $this->out = fopen('php://output', 'wb');
+        $this->out = fopen($target, 'wb');
         if ($this->out === false) {
             throw new RuntimeException('Cannot open output stream.');
         }
@@ -82,6 +79,19 @@ class ZipStreamWriter
         ];
 
         $this->offset += strlen($header) + $size;
+    }
+
+    /** Number of files added so far. */
+    public function count(): int
+    {
+        return count($this->records);
+    }
+
+    public function close(): void
+    {
+        if (is_resource($this->out)) {
+            fclose($this->out);
+        }
     }
 
     /** Write the central directory and end-of-archive record. */
