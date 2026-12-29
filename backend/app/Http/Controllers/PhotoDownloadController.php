@@ -16,8 +16,8 @@ use ZipArchive;
 class PhotoDownloadController extends Controller
 {
     /** Photos fetched at once, and the time budget per request in seconds. */
-    private const GROUP = 4;
-    private const BUDGET_SECONDS = 15;
+    private const GROUP = 2;
+    private const BUDGET_SECONDS = 8;
 
     public function __construct(private DrivePublicDownloader $downloader)
     {
