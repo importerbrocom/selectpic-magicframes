@@ -361,6 +361,7 @@ export function AdminView({
                     : 'Nothing to sync — this album uses demo photos.',
                 );
               }}
+              onUpdateCover={(cover) => onUpdateAlbum(detailAlbum.id, { cover })}
               onEdit={() => startEdit(detailAlbum)}
               onToggleDisabled={() => {
                 const nowLocked = !detailAlbum.locked;
@@ -672,6 +673,7 @@ interface AlbumDetailProps {
   onDelete: () => void;
   onCopyLink: (link: string) => void;
   onDriveResolved: (info: { photos: number; cover: string | null }) => void;
+  onUpdateCover: (cover: string) => void;
   showToast: (msg: string) => void;
 }
 
@@ -685,8 +687,12 @@ function AlbumDetail({
   onDelete,
   onCopyLink,
   onDriveResolved,
+  onUpdateCover,
   showToast,
 }: AlbumDetailProps) {
+  // Stored cover, or the first Drive photo when none is set.
+  const shownCover = useAlbumCover(album);
+  const [coverLink, setCoverLink] = useState('');
   const origin = location.origin;
   const shareLink = album.slug
     ? `${origin}/a/${album.slug}`
@@ -782,11 +788,66 @@ function AlbumDetail({
         {/* Left: album summary + actions */}
         <div className="panel detailMain">
           <CoverImg
-            src={album.cover}
+            src={shownCover}
             className="detailCover"
             placeholderClassName="detailCover coverPlaceholder"
             emptyText={album.driveFolderId ? 'Loading cover…' : 'No cover image'}
           />
+          <div className="detailCoverTools">
+            <div className="coverSourceTitle">
+              {album.cover ? 'Cover photo' : 'Cover photo (automatic: first Drive photo)'}
+            </div>
+            <div className="coverSources">
+              <div className="coverSource">
+                <div className="coverSourceTitle">Upload a file</div>
+                <CoverUploader
+                  albumId={album.id}
+                  showToast={showToast}
+                  onUploaded={onUpdateCover}
+                />
+              </div>
+              <div className="coverSource">
+                <div className="coverSourceTitle">Or paste a link</div>
+                <div className="coverLinkRow">
+                  <input
+                    placeholder="Google Drive file link"
+                    value={coverLink}
+                    onChange={(e) => setCoverLink(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn outline small"
+                    onClick={() => {
+                      const url = normalizeCoverUrl(coverLink.trim());
+                      if (!url) {
+                        showToast('Paste a Google Drive file link or a direct image link.');
+                        return;
+                      }
+                      onUpdateCover(url);
+                      setCoverLink('');
+                      showToast('Cover saved.');
+                    }}
+                  >
+                    Import
+                  </button>
+                </div>
+              </div>
+            </div>
+            <span className="muted tiny">
+              Recommended size: {COVER_LONG_SIDE} px or wider, landscape (3:2 or
+              16:9). Formats: {COVER_FORMATS}. Maximum {COVER_MAX_INPUT_MB} MB.
+            </span>
+            {album.cover && (
+              <button
+                type="button"
+                className="btn outline small"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => onUpdateCover('')}
+              >
+                Remove cover (use Drive photo)
+              </button>
+            )}
+          </div>
           <div className="detailBody">
             <div className="detailTitleRow">
               <div>
