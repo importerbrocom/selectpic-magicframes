@@ -299,8 +299,8 @@ export interface ZipFile {
   file_name?: string;
 }
 
-/** Photos per request. Small batches finish well inside the host's time limit. */
-const ZIP_BATCH = 5;
+/** Photos per request. The server fetches each batch in parallel. */
+const ZIP_BATCH = 10;
 
 /**
  * Build a ZIP of the given Drive photos in short batches, then download it.
@@ -366,6 +366,7 @@ export async function downloadSelectedZip(
   // Navigate to the one-time download link; the browser saves the file.
   const a = document.createElement('a');
   a.href = `${BACKEND_BASE}/api/photos/zip/${job}/download`;
+  a.setAttribute('download', '');
   a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();

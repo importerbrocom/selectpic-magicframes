@@ -246,6 +246,62 @@ class DrivePublicDownloader
     }
 
     /**
+     * Download several public files at the same time. Returns id => path for
+     * each file that arrived as real bytes. Files Google answered with a
+     * confirmation page (large files) are left out, and the caller fetches
+     * those one at a time with downloadToFile().
+     *
+     * @param array<string, string> $targets file id => destination path
+     * @return array<string, string>
+     */
+    public function downloadManyToFiles(array $targets): array
+    {
+        $multi = curl_multi_init();
+        $jobs = [];
+
+        foreach ($targets as $id => $path) {
+            $fp = fopen($path, 'wb');
+            if ($fp === false) {
+                continue;
+            }
+            $ch = curl_init(self::BASE.'&'.http_build_query(['id' => $id]));
+            curl_setopt_array($ch, [
+                CURLOPT_FILE => $fp,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 120,
+            ]);
+            curl_multi_add_handle($multi, $ch);
+            $jobs[$id] = [$ch, $fp, $path];
+        }
+
+        do {
+            $status = curl_multi_exec($multi, $running);
+            if ($running) {
+                curl_multi_select($multi, 1.0);
+            }
+        } while ($running && $status === CURLM_OK);
+
+        $ok = [];
+        foreach ($jobs as $id => [$ch, $fp, $path]) {
+            $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            $type = strtolower((string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE));
+            curl_multi_remove_handle($multi, $ch);
+            curl_close($ch);
+            fclose($fp);
+
+            if ($code === 200 && ! str_contains($type, 'text/html') && filesize($path) > 0) {
+                $ok[(string) $id] = $path;
+            } else {
+                @unlink($path);
+            }
+        }
+        curl_multi_close($multi);
+
+        return $ok;
+    }
+
+    /**
      * Ensure the PHP zip extension is available before attempting a ZIP build.
      */
     public static function assertZipSupport(): void
