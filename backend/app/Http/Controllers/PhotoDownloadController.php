@@ -6,6 +6,7 @@ use App\Services\DrivePublicDownloader;
 use App\Services\ZipStreamWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -237,6 +238,227 @@ class PhotoDownloadController extends Controller
             'Content-Type' => 'application/zip',
             'Cache-Control' => 'no-store',
         ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Resumable ZIP, step 1: start a job. The archive is built across several
+     * short requests (zipStep), so no single request runs long enough to be
+     * cut off by the host's time limit.
+     */
+    public function zipStart(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'album' => ['nullable', 'string', 'max:255'],
+            'type' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $this->cleanupJobs();
+        $job = Str::random(40);
+        $zipName = $this->slug($data['album'] ?? 'album').'_'.$this->slug($data['type'] ?? 'selected').'_photos.zip';
+
+        file_put_contents($this->jobDir().'/'.$job.'.zip', '');
+        $this->saveJob($job, [
+            'zip_name' => $zipName,
+            'offset' => 0,
+            'records' => [],
+            'seq' => 0,
+            'used' => [],
+            'status' => 'open',
+            'expires' => now()->addHours(2)->timestamp,
+        ]);
+
+        return response()->json(['job' => $job]);
+    }
+
+    /** Resumable ZIP, step 2: add a small batch of photos to a job. */
+    public function zipStep(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'job' => ['required', 'string', 'size:40'],
+            'files' => ['required', 'array', 'min:1', 'max:10'],
+            'files.*.file_id' => ['required', 'string', 'max:255'],
+            'files.*.file_name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $state = $this->loadJob($data['job']);
+        if ($state === null || $state['status'] !== 'open') {
+            return $this->jobError();
+        }
+
+        $zipPath = $this->jobDir().'/'.$data['job'].'.zip';
+        $base = storage_path('app/tmp');
+        if (! is_dir($base)) {
+            @mkdir($base, 0775, true);
+        }
+
+        $writer = null;
+        try {
+            $writer = new ZipStreamWriter($zipPath, $state);
+            foreach ($data['files'] as $f) {
+                $part = $base.'/'.uniqid('mfpart_', true);
+                try {
+                    $ok = $this->downloader->downloadToFile($f['file_id'], $part);
+                } catch (Throwable) {
+                    $ok = false;
+                }
+                if (! $ok || ! is_file($part) || filesize($part) === 0) {
+                    @unlink($part);
+                    continue;
+                }
+
+                $name = $this->withExtensionFromFile($f['file_name'] ?? $f['file_id'], $part);
+                $name = $this->uniqueName($name, $state['seq'], $state['used']);
+                $writer->addFile($name, $part);
+                @unlink($part);
+                $state['seq']++;
+            }
+
+            $state = array_merge($state, $writer->state());
+            $writer->close();
+            $writer = null;
+        } catch (Throwable $e) {
+            $writer?->close();
+            Log::error('ZIP step failed: '.$e->getMessage());
+
+            return response()->json([
+                'message' => 'Some photos could not be added. Please try the download again.',
+            ], 500);
+        }
+
+        $this->saveJob($data['job'], $state);
+
+        return response()->json(['added' => count($state['records'])]);
+    }
+
+    /** Resumable ZIP, step 3: write the archive index and check the result. */
+    public function zipFinish(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'job' => ['required', 'string', 'size:40'],
+        ]);
+
+        $state = $this->loadJob($data['job']);
+        if ($state === null || $state['status'] !== 'open') {
+            return $this->jobError();
+        }
+
+        $zipPath = $this->jobDir().'/'.$data['job'].'.zip';
+        $writer = new ZipStreamWriter($zipPath, $state);
+        $added = $writer->count();
+        if ($added === 0) {
+            $writer->close();
+            $this->deleteJob($data['job']);
+
+            return response()->json([
+                'message' => 'None of these photos could be downloaded. Make sure the Drive folder is shared “Anyone with the link”.',
+            ], 422);
+        }
+        $writer->finish();
+        $writer->close();
+
+        $check = new ZipArchive();
+        $valid = $check->open($zipPath) === true && $check->numFiles === $added;
+        $check->close();
+        if (! $valid) {
+            $this->deleteJob($data['job']);
+            Log::error('ZIP verification failed', ['expected' => $added]);
+
+            return response()->json([
+                'message' => 'The download could not be verified. Please try again.',
+            ], 500);
+        }
+
+        $state['status'] = 'ready';
+        $this->saveJob($data['job'], $state);
+
+        return response()->json(['total' => $added]);
+    }
+
+    /**
+     * Resumable ZIP, step 4: send the finished archive. The job id is a random
+     * 40-character value that expires, and the file can be downloaded once.
+     */
+    public function zipDownload(string $job): BinaryFileResponse|JsonResponse
+    {
+        if (! preg_match('/^[A-Za-z0-9]{40}$/', $job)) {
+            abort(404);
+        }
+        $state = $this->loadJob($job);
+        if ($state === null || $state['status'] !== 'ready') {
+            return $this->jobError();
+        }
+
+        $state['status'] = 'downloaded';
+        $this->saveJob($job, $state);
+
+        return response()->download(
+            $this->jobDir().'/'.$job.'.zip',
+            $state['zip_name'],
+            ['Content-Type' => 'application/zip', 'Cache-Control' => 'no-store'],
+        )->deleteFileAfterSend(true);
+    }
+
+    private function jobDir(): string
+    {
+        $dir = storage_path('app/tmp/zipjobs');
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0700, true);
+        }
+
+        return $dir;
+    }
+
+    private function jobFile(string $job): string
+    {
+        return $this->jobDir().'/'.$job.'.json';
+    }
+
+    /** @return array<string, mixed>|null */
+    private function loadJob(string $job): ?array
+    {
+        $file = $this->jobFile($job);
+        if (! is_file($file)) {
+            return null;
+        }
+        $state = json_decode((string) file_get_contents($file), true);
+        if (! is_array($state) || ($state['expires'] ?? 0) < now()->timestamp) {
+            $this->deleteJob($job);
+
+            return null;
+        }
+
+        return $state;
+    }
+
+    /** @param array<string, mixed> $state */
+    private function saveJob(string $job, array $state): void
+    {
+        file_put_contents($this->jobFile($job), json_encode($state), LOCK_EX);
+    }
+
+    private function deleteJob(string $job): void
+    {
+        @unlink($this->jobDir().'/'.$job.'.zip');
+        @unlink($this->jobFile($job));
+    }
+
+    /** Remove expired or abandoned jobs so temporary files don't pile up. */
+    private function cleanupJobs(): void
+    {
+        foreach (glob($this->jobDir().'/*.json') ?: [] as $file) {
+            $job = basename($file, '.json');
+            $state = json_decode((string) file_get_contents($file), true);
+            if (! is_array($state) || ($state['expires'] ?? 0) < now()->timestamp) {
+                $this->deleteJob($job);
+            }
+        }
+    }
+
+    private function jobError(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'This download expired or was not found. Please start it again.',
+        ], 410);
     }
 
     /**

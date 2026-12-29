@@ -299,16 +299,20 @@ export interface ZipFile {
   file_name?: string;
 }
 
+/** Photos per request. Small batches finish well inside the host's time limit. */
+const ZIP_BATCH = 5;
+
 /**
- * Ask the backend to build a single ZIP of the given Drive photos and save it.
- * Requires VITE_API_BASE_URL to point at the Laravel API. Throws with a clear
- * message if the backend isn't configured or the request fails.
+ * Build a ZIP of the given Drive photos in short batches, then download it.
+ * Each batch is a separate request, so a large album never hits the server's
+ * time limit. onProgress reports (photos done, total).
  */
 export async function downloadSelectedZip(
   album: string,
   type: string,
   files: ZipFile[],
   albumId?: number,
+  onProgress?: (done: number, total: number) => void,
 ): Promise<void> {
   if (!BACKEND_BASE) {
     throw new Error(
@@ -316,51 +320,56 @@ export async function downloadSelectedZip(
     );
   }
 
-  const res = await fetch(`${BACKEND_BASE}/api/photos/zip`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: '*/*',
-      ...authHeader(albumId),
-    },
-    body: JSON.stringify({ album, type, files }),
-  });
-
-  if (!res.ok) {
-    let message = '';
-    try {
-      const body = await res.json();
-      message = body.message ?? '';
-    } catch {
-      // Non-JSON error (HTML 500 page, gateway timeout, etc.)
-    }
-    if (!message) {
-      if (res.status === 401 || res.status === 403) {
-        message =
-          'Your album session has expired. Please re-open the album link and enter the password again.';
-      } else if (res.status === 413) {
-        message =
-          'That is too many photos to download at once. Try downloading fewer at a time.';
-      } else if (res.status === 502 || res.status === 503 || res.status === 504) {
-        message =
-          'The server timed out building this download — the event may have too many photos. Try again, or download in smaller batches.';
-      } else {
-        message = `Download failed (HTTP ${res.status}). Please try again.`;
+  const post = async (path: string, body: unknown): Promise<Record<string, unknown>> => {
+    const res = await fetch(`${BACKEND_BASE}/api/photos/zip/${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...authHeader(albumId),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      let message = '';
+      try {
+        const data = await res.json();
+        message = data.message ?? '';
+      } catch {
+        // Non-JSON error page (gateway timeout, HTML 500, etc.)
       }
+      if (!message) {
+        if (res.status === 401 || res.status === 403) {
+          message = 'Your album session has expired. Please re-open the album link and enter the password again.';
+        } else {
+          message = `Download failed (HTTP ${res.status}). Please try again.`;
+        }
+      }
+      throw new Error(message);
     }
-    throw new Error(message);
+    return (await res.json()) as Record<string, unknown>;
+  };
+
+  const started = await post('start', { album, type });
+  const job = String(started.job ?? '');
+  if (!job) throw new Error('The download could not be started.');
+
+  for (let i = 0; i < files.length; i += ZIP_BATCH) {
+    const batch = files.slice(i, i + ZIP_BATCH);
+    await post('step', { job, files: batch });
+    onProgress?.(Math.min(i + batch.length, files.length), files.length);
   }
 
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
+  const finished = await post('finish', { job });
+  if (!finished.total) throw new Error('No photos could be added to the download.');
+
+  // Navigate to the one-time download link; the browser saves the file.
   const a = document.createElement('a');
-  a.href = url;
-  const slug = (s: string) => s.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '');
-  a.download = `${slug(album) || 'album'}_${slug(type) || 'selected'}_photos.zip`;
+  a.href = `${BACKEND_BASE}/api/photos/zip/${job}/download`;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
 }
 
 function toPhoto(f: DriveFileRaw): DrivePhoto {

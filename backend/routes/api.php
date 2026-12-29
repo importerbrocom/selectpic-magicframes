@@ -54,6 +54,11 @@ Route::middleware(['auth:sanctum', 'project.access'])->group(function () {
 // --- Any authenticated album/admin token ------------------------------
 Route::middleware(['auth:sanctum', 'ability:admin,album'])->group(function () {
     Route::post('photos/zip', [PhotoDownloadController::class, 'zip']);
+// Resumable ZIP download: start, add batches, finish, then download once.
+Route::post('photos/zip/start', [PhotoDownloadController::class, 'zipStart']);
+Route::post('photos/zip/step', [PhotoDownloadController::class, 'zipStep']);
+Route::post('photos/zip/finish', [PhotoDownloadController::class, 'zipFinish']);
+Route::get('photos/zip/{job}/download', [PhotoDownloadController::class, 'zipDownload']);
     Route::post('photos/file', [PhotoDownloadController::class, 'file']);
 });
 
