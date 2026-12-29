@@ -300,7 +300,7 @@ export interface ZipFile {
 }
 
 /** Photos per request. The server fetches each batch in parallel. */
-const ZIP_BATCH = 10;
+const ZIP_BATCH = 16;
 
 /**
  * Build a ZIP of the given Drive photos in short batches, then download it.

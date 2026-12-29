@@ -275,7 +275,7 @@ class PhotoDownloadController extends Controller
     {
         $data = $request->validate([
             'job' => ['required', 'string', 'size:40'],
-            'files' => ['required', 'array', 'min:1', 'max:10'],
+            'files' => ['required', 'array', 'min:1', 'max:20'],
             'files.*.file_id' => ['required', 'string', 'max:255'],
             'files.*.file_name' => ['nullable', 'string', 'max:255'],
         ]);
