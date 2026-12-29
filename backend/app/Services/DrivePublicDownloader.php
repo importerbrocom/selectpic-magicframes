@@ -103,7 +103,21 @@ class DrivePublicDownloader
      */
     public function downloadToFile(string $fileId, string $path): bool
     {
-        // First attempt: main endpoint streamed to disk.
+        // Preferred: the Drive API with an API key. Server requests to the
+        // browser download page are often refused by Google.
+        $key = $this->apiKey();
+        if ($key !== null) {
+            $ok = $this->streamTo(
+                'https://www.googleapis.com/drive/v3/files/'.rawurlencode($fileId),
+                ['alt' => 'media', 'supportsAllDrives' => 'true', 'key' => $key],
+                $path,
+            );
+            if ($ok === true) {
+                return true;
+            }
+        }
+
+        // Fallback: the browser download page.
         $ok = $this->streamTo(self::BASE, ['id' => $fileId], $path);
         if ($ok === true) {
             return true;
@@ -114,6 +128,26 @@ class DrivePublicDownloader
             ['id' => $fileId, 'export' => 'download', 'confirm' => 't'],
             $path,
         ) === true;
+    }
+
+    /** The server's Google API key, or null when none is configured. */
+    private function apiKey(): ?string
+    {
+        $key = config('services.google.api_key');
+
+        return is_string($key) && $key !== '' ? $key : null;
+    }
+
+    /** Direct media URL: the Drive API when a key is set, else the browser page. */
+    private function fileUrl(string $id): string
+    {
+        $key = $this->apiKey();
+        if ($key !== null) {
+            return 'https://www.googleapis.com/drive/v3/files/'.rawurlencode($id)
+                .'?alt=media&supportsAllDrives=true&key='.rawurlencode($key);
+        }
+
+        return self::BASE.'&'.http_build_query(['id' => $id]);
     }
 
     /**
@@ -278,7 +312,7 @@ class DrivePublicDownloader
             if ($fp === false) {
                 continue;
             }
-            $ch = curl_init(self::BASE.'&'.http_build_query(['id' => $id]));
+            $ch = curl_init($this->fileUrl((string) $id));
             curl_setopt_array($ch, [
                 CURLOPT_FILE => $fp,
                 CURLOPT_FOLLOWLOCATION => true,
