@@ -734,7 +734,9 @@ function AlbumDetail({
       `Preparing a ZIP of ${files.length} photo${files.length === 1 ? '' : 's'}…`,
     );
     try {
-      await downloadSelectedZip(zipLabel, key, files, album.id);
+      await downloadSelectedZip(zipLabel, key, files, album.id, (done, total) =>
+        showToast(`Preparing ZIP… ${done} of ${total}`),
+      );
       showToast('Download ready.');
     } catch (e) {
       showToast((e as Error).message);

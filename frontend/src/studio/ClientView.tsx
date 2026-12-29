@@ -77,6 +77,7 @@ export function ClientView({
         'all',
         files,
         album.id,
+        (done, total) => showToast(`Preparing ZIP… ${done} of ${total}`),
       );
       showToast('Download ready.');
     } catch (e) {

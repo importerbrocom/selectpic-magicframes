@@ -21,12 +21,33 @@ class ZipStreamWriter
 
     private mixed $out;
 
-    public function __construct(string $target)
+    /**
+     * @param array{offset: int, records: array<int, array<string, mixed>>}|null $resume
+     *        Progress saved by an earlier request. When given, new entries are
+     *        appended after the saved offset, and anything beyond it is dropped.
+     */
+    public function __construct(string $target, ?array $resume = null)
     {
-        $this->out = fopen($target, 'wb');
+        if ($resume === null) {
+            $this->out = fopen($target, 'wb');
+        } else {
+            $this->out = fopen($target, 'c+b');
+            $this->offset = (int) $resume['offset'];
+            $this->records = array_values($resume['records']);
+            if ($this->out !== false) {
+                ftruncate($this->out, $this->offset);
+                fseek($this->out, $this->offset);
+            }
+        }
         if ($this->out === false) {
             throw new RuntimeException('Cannot open output stream.');
         }
+    }
+
+    /** Progress to save between requests. */
+    public function state(): array
+    {
+        return ['offset' => $this->offset, 'records' => $this->records];
     }
 
     /**
