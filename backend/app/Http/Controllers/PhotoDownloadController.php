@@ -294,19 +294,35 @@ class PhotoDownloadController extends Controller
         $writer = null;
         try {
             $writer = new ZipStreamWriter($zipPath, $state);
+
+            // Fetch the whole batch at once, then add the files in order.
+            $targets = [];
             foreach ($data['files'] as $f) {
-                $part = $base.'/'.uniqid('mfpart_', true);
-                try {
-                    $ok = $this->downloader->downloadToFile($f['file_id'], $part);
-                } catch (Throwable) {
-                    $ok = false;
-                }
-                if (! $ok || ! is_file($part) || filesize($part) === 0) {
-                    @unlink($part);
-                    continue;
+                $targets[$f['file_id']] = $base.'/'.uniqid('mfpart_', true);
+            }
+            try {
+                $got = $this->downloader->downloadManyToFiles($targets);
+            } catch (Throwable) {
+                $got = [];
+            }
+
+            foreach ($data['files'] as $f) {
+                $id = $f['file_id'];
+                $part = $targets[$id];
+                if (! isset($got[$id])) {
+                    // Not fetched in parallel (e.g. a large-file confirmation page).
+                    try {
+                        $ok = $this->downloader->downloadToFile($id, $part);
+                    } catch (Throwable) {
+                        $ok = false;
+                    }
+                    if (! $ok || ! is_file($part) || filesize($part) === 0) {
+                        @unlink($part);
+                        continue;
+                    }
                 }
 
-                $name = $this->withExtensionFromFile($f['file_name'] ?? $f['file_id'], $part);
+                $name = $this->withExtensionFromFile($f['file_name'] ?? $id, $part);
                 $name = $this->uniqueName($name, $state['seq'], $state['used']);
                 $writer->addFile($name, $part);
                 @unlink($part);
