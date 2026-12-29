@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
@@ -17,6 +18,7 @@ use RuntimeException;
 class DrivePublicDownloader
 {
     private const BASE = 'https://drive.google.com/uc?export=download';
+    private const PARALLEL = 3;
 
     private const USERCONTENT = 'https://drive.usercontent.google.com/download';
 
@@ -256,6 +258,18 @@ class DrivePublicDownloader
      */
     public function downloadManyToFiles(array $targets): array
     {
+        // Google throttles bursts from one server, so requests go out in small groups.
+        $ok = [];
+        foreach (array_chunk($targets, self::PARALLEL, true) as $group) {
+            $ok += $this->downloadGroup($group);
+        }
+
+        return $ok;
+    }
+
+    /** @param array<string, string> $targets */
+    private function downloadGroup(array $targets): array
+    {
         $multi = curl_multi_init();
         $jobs = [];
 
@@ -293,6 +307,11 @@ class DrivePublicDownloader
             if ($code === 200 && ! str_contains($type, 'text/html') && filesize($path) > 0) {
                 $ok[(string) $id] = $path;
             } else {
+                Log::info('Parallel Drive fetch fell back to single fetch', [
+                    'file_id' => $id,
+                    'http_status' => $code,
+                    'content_type' => $type,
+                ]);
                 @unlink($path);
             }
         }
