@@ -2518,27 +2518,6 @@ a.selectedCard figcaption {
   flex-shrink: 0;
 }
 
-/* Admin: per-photo download button on selected photo cards */
-.selectedCard {
-  position: relative;
-}
-.selDlBtn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
-  padding: 5px 9px;
-  border: 1px solid #ffffff90;
-  border-radius: 6px;
-  background: #080908cc;
-  color: #fff;
-  font-size: 11px;
-  cursor: pointer;
-}
-.selDlBtn:hover {
-  background: #080908;
-}
-
 /* Client: download icon on each thumbnail */
 .splitThumbWrap {
   position: relative;
