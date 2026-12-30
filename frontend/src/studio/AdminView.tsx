@@ -21,7 +21,6 @@ import { COVER_FORMATS, COVER_LONG_SIDE, COVER_MAX_INPUT_MB, COVER_MIN_LONG_SIDE
 import { useAlbumEvents } from './useAlbumEvents';
 import { StaffView } from './StaffView';
 import { ProfileView, loadProfile } from './ProfileView';
-import { downloadSinglePhoto } from './drive';
 import { InstallAppButton } from './InstallAppButton';
 import { SettingsView } from './SettingsView';
 import type { Album, AdminTab, SelectionType, StaffMember } from './types';
@@ -714,8 +713,8 @@ function AlbumDetail({
   const albumEvents = useAlbumEvents(album);
 
   /**
-   * Download a ZIP of specific selected photos. `key` is a unique id for the
-   * button's loading state; `zipLabel` names the archive.
+   * Save specific selected photos into a folder. `key` is a unique id for the
+   * button's loading state; `zipLabel` names the folder.
    */
   async function runDownload(
     key: string,
@@ -732,7 +731,7 @@ function AlbumDetail({
     }
     setDownloading(key);
     showToast(
-      `Preparing a ZIP of ${files.length} photo${files.length === 1 ? '' : 's'}…`,
+      `Saving ${files.length} photo${files.length === 1 ? '' : 's'}…`,
     );
     try {
       const result = await downloadPhotosToFolder(files, zipLabel, album.id, (done, total) =>
@@ -918,7 +917,7 @@ function AlbumDetail({
 
             <div className="detailExport">
               <div className="formSectionLabel" style={{ marginBottom: 10 }}>
-                DOWNLOAD SELECTED PHOTOS (ZIP)
+                DOWNLOAD SELECTED PHOTOS
               </div>
               {album.driveFolderId && albumEvents.events.length > 1 && (
                 <div
@@ -1090,20 +1089,6 @@ function AlbumDetail({
                       {p.type.toUpperCase()}
                     </span>
                     <span className="viewHint">⌕ View</span>
-                    <button
-                      type="button"
-                      className="selDlBtn"
-                      title={'Download ' + p.name}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        downloadSinglePhoto(p.id, p.name, album.id).catch((err: Error) =>
-                          showToast(err.message),
-                        );
-                      }}
-                    >
-                      ⭳
-                    </button>
                     <figcaption>{p.name}</figcaption>
                   </a>
                 ))}

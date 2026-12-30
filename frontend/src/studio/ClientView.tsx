@@ -46,7 +46,7 @@ export function ClientView({
     if (!album.driveFolderId) return;
     setDownloadingId(p.id);
     try {
-      // Single photo downloads the image directly (not as a ZIP).
+      // Single photo downloads the image directly.
       await downloadSinglePhoto(p.id, p.name, album.id);
     } catch (e) {
       showToast((e as Error).message);
@@ -55,7 +55,7 @@ export function ClientView({
     }
   }
 
-  // Download every photo in the currently active event folder as one ZIP.
+  // Save every photo in the currently active event folder.
   async function downloadAllInEvent() {
     if (!album.driveFolderId || downloadingAll) return;
     const files = gallery.photos.map((p) => ({
@@ -69,7 +69,7 @@ export function ClientView({
     setDownloadingAll(true);
     const eventLabel = activeFolderName || 'photos';
     showToast(
-      `Preparing a ZIP of all ${files.length} photo${files.length === 1 ? '' : 's'} in ${eventLabel}…`,
+      `Saving ${files.length} photo${files.length === 1 ? '' : 's'} in ${eventLabel}…`,
     );
     try {
       const result = await downloadPhotosToFolder(

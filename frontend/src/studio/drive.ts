@@ -234,7 +234,7 @@ function ensureImageExt(name: string): string {
 }
 
 /**
- * Download ONE public Drive photo directly as an image file (no ZIP).
+ * Download ONE public Drive photo directly as an image file.
  *
  * Tries a direct client-side fetch of the Drive bytes first (keeps the real
  * filename and avoids the backend). If that's blocked (CORS) it asks the
@@ -262,7 +262,7 @@ export async function downloadSinglePhoto(
     // CORS or network — fall through to the backend.
   }
 
-  // 2) Backend single-file fetch (reuses the public downloader, no zip).
+  // 2) Backend single-file fetch (reuses the public downloader).
   if (BACKEND_BASE) {
     const res = await fetch(`${BACKEND_BASE}/api/photos/file`, {
       method: 'POST',
@@ -294,87 +294,9 @@ const BACKEND_BASE =
     '',
   ) ?? '';
 
-export interface ZipFile {
+export interface PhotoFile {
   file_id: string;
   file_name?: string;
-}
-
-/** Photos per request. The server fetches each batch in parallel. */
-const ZIP_BATCH = 16;
-
-/**
- * Build a ZIP of the given Drive photos in short batches, then download it.
- * Each batch is a separate request, so a large album never hits the server's
- * time limit. onProgress reports (photos done, total).
- */
-export async function downloadSelectedZip(
-  album: string,
-  type: string,
-  files: ZipFile[],
-  albumId?: number,
-  onProgress?: (done: number, total: number) => void,
-): Promise<void> {
-  if (!BACKEND_BASE) {
-    throw new Error(
-      'Downloads need the backend API (set VITE_API_BASE_URL in the build).',
-    );
-  }
-
-  const post = async (path: string, body: unknown): Promise<Record<string, unknown>> => {
-    const res = await fetch(`${BACKEND_BASE}/api/photos/zip/${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...authHeader(albumId),
-      },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      let message = '';
-      try {
-        const data = await res.json();
-        message = data.message ?? '';
-      } catch {
-        // Non-JSON error page (gateway timeout, HTML 500, etc.)
-      }
-      if (!message) {
-        if (res.status === 401 || res.status === 403) {
-          message = 'Your album session has expired. Please re-open the album link and enter the password again.';
-        } else {
-          message = `Download failed (HTTP ${res.status}). Please try again.`;
-        }
-      }
-      throw new Error(message);
-    }
-    return (await res.json()) as Record<string, unknown>;
-  };
-
-  const started = await post('start', { album, type });
-  const job = String(started.job ?? '');
-  if (!job) throw new Error('The download could not be started.');
-
-  // The server may finish only part of a batch within its time budget and
-  // reports how many photos it handled; the rest go in the next request.
-  let index = 0;
-  while (index < files.length) {
-    const batch = files.slice(index, index + ZIP_BATCH);
-    const res = await post('step', { job, files: batch });
-    index += Math.max(1, Number(res.processed ?? batch.length));
-    onProgress?.(Math.min(index, files.length), files.length);
-  }
-
-  const finished = await post('finish', { job });
-  if (!finished.total) throw new Error('No photos could be added to the download.');
-
-  // Navigate to the one-time download link; the browser saves the file.
-  const a = document.createElement('a');
-  a.href = `${BACKEND_BASE}/api/photos/zip/${job}/download`;
-  a.setAttribute('download', '');
-  a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
 }
 
 function toPhoto(f: DriveFileRaw): DrivePhoto {
@@ -525,7 +447,7 @@ interface FolderDir {
 }
 
 /** Fetch one photo at full quality from the server (one request per photo). */
-async function fetchOriginal(file: ZipFile, albumId?: number): Promise<Response> {
+async function fetchOriginal(file: PhotoFile, albumId?: number): Promise<Response> {
   const res = await fetch(`${BACKEND_BASE}/api/photos/file`, {
     method: 'POST',
     headers: {
@@ -543,7 +465,7 @@ async function fetchOriginal(file: ZipFile, albumId?: number): Promise<Response>
 }
 
 /** Give each file a unique, safe name inside the folder. */
-function uniqueFileNames(files: ZipFile[]): string[] {
+function uniqueFileNames(files: PhotoFile[]): string[] {
   const used = new Set<string>();
   return files.map((f) => {
     const base = ensureImageExt((f.file_name ?? f.file_id).replace(/[\\/:*?"<>|]+/g, '_'));
@@ -570,7 +492,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Call this straight from a click: the folder picker needs the click.
  */
 export async function downloadPhotosToFolder(
-  files: ZipFile[],
+  files: PhotoFile[],
   folderName: string,
   albumId?: number,
   onProgress?: (done: number, total: number) => void,
