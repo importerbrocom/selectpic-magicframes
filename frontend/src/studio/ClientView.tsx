@@ -293,30 +293,43 @@ export function ClientView({
               </div>
             ) : (
               visiblePhotos.map((p) => (
-                <button
-                  key={p.id}
-                  className={
-                    'splitThumb' +
-                    (p.id === previewPhoto?.id ? ' active' : '') +
-                    (album.selections[p.id] ? ' marked' : '')
-                  }
-                  onClick={() => setPreviewId(p.id)}
-                  aria-label={p.name}
-                  title={p.name}
-                >
-                  <img
-                    src={gridThumbSrc(p)}
-                    alt=""
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                  />
-                  <span className="thumbCheck" aria-hidden="true">
-                    {album.selections[p.id] ? '✓' : ''}
-                  </span>
-                  <span className="thumbHeart" aria-hidden="true">
-                    {album.selections[p.id] ? '♥' : '♡'}
-                  </span>
-                </button>
+                <div key={p.id} className="splitThumbWrap">
+                  <button
+                    className={
+                      'splitThumb' +
+                      (p.id === previewPhoto?.id ? ' active' : '') +
+                      (album.selections[p.id] ? ' marked' : '')
+                    }
+                    onClick={() => setPreviewId(p.id)}
+                    aria-label={p.name}
+                    title={p.name}
+                  >
+                    <img
+                      src={gridThumbSrc(p)}
+                      alt=""
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                    />
+                    <span className="thumbCheck" aria-hidden="true">
+                      {album.selections[p.id] ? '✓' : ''}
+                    </span>
+                    <span className="thumbHeart" aria-hidden="true">
+                      {album.selections[p.id] ? '♥' : '♡'}
+                    </span>
+                  </button>
+                  {canDownload && album.driveFolderId && (
+                    <button
+                      type="button"
+                      className="thumbDl"
+                      aria-label={'Download ' + p.name}
+                      title="Download"
+                      disabled={downloadingId === p.id}
+                      onClick={() => downloadOne(p)}
+                    >
+                      {downloadingId === p.id ? '…' : '⭳'}
+                    </button>
+                  )}
+                </div>
               ))
             )}
           </div>
