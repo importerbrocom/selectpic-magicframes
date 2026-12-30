@@ -507,3 +507,151 @@ export async function summarizeFolderTree(
   summary.folders = Math.max(0, summary.folders);
   return summary;
 }
+
+/* ------------------------------------------------------------------ */
+/* Save selected photos straight into a folder, one original file each  */
+/* ------------------------------------------------------------------ */
+
+interface FolderWritable {
+  write: (data: Blob) => Promise<void>;
+  close: () => Promise<void>;
+}
+interface FolderFile {
+  createWritable: () => Promise<WritableStream<Uint8Array> & FolderWritable>;
+}
+interface FolderDir {
+  getDirectoryHandle: (name: string, opts?: { create?: boolean }) => Promise<FolderDir>;
+  getFileHandle: (name: string, opts?: { create?: boolean }) => Promise<FolderFile>;
+}
+
+/** Fetch one photo at full quality from the server (one request per photo). */
+async function fetchOriginal(file: ZipFile, albumId?: number): Promise<Response> {
+  const res = await fetch(`${BACKEND_BASE}/api/photos/file`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: '*/*',
+      ...authHeader(albumId),
+    },
+    body: JSON.stringify({
+      file_id: file.file_id,
+      file_name: file.file_name ?? file.file_id,
+    }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res;
+}
+
+/** Give each file a unique, safe name inside the folder. */
+function uniqueFileNames(files: ZipFile[]): string[] {
+  const used = new Set<string>();
+  return files.map((f) => {
+    const base = ensureImageExt((f.file_name ?? f.file_id).replace(/[\\/:*?"<>|]+/g, '_'));
+    let name = base;
+    let n = 2;
+    const dot = base.lastIndexOf('.');
+    while (used.has(name)) {
+      name = dot > 0 ? `${base.slice(0, dot)}_${n}${base.slice(dot)}` : `${base}_${n}`;
+      n++;
+    }
+    used.add(name);
+    return name;
+  });
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Save the given photos at full quality into one folder. In Chrome and Edge
+ * the user picks the folder, and the files are written there directly. Other
+ * browsers save each photo as a separate download. Each photo is retried up
+ * to three times. Returns how many were saved and which ones failed.
+ *
+ * Call this straight from a click: the folder picker needs the click.
+ */
+export async function downloadPhotosToFolder(
+  files: ZipFile[],
+  folderName: string,
+  albumId?: number,
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ saved: number; failed: string[] }> {
+  if (!BACKEND_BASE) {
+    throw new Error('Downloads need the backend API (set VITE_API_BASE_URL in the build).');
+  }
+  if (files.length === 0) throw new Error('No photos selected.');
+
+  const names = uniqueFileNames(files);
+  const picker = (window as unknown as {
+    showDirectoryPicker?: (opts?: { mode?: string }) => Promise<FolderDir>;
+  }).showDirectoryPicker;
+
+  const failed: string[] = [];
+  let saved = 0;
+  let finished = 0;
+  const report = () => onProgress?.(finished, files.length);
+
+  if (picker) {
+    // Must be the first await, so the click still counts as user action.
+    const root = await picker.call(window, { mode: 'readwrite' });
+    const safeFolder = folderName.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Photos';
+    const dir = await root.getDirectoryHandle(safeFolder, { create: true });
+
+    let next = 0;
+    const worker = async () => {
+      while (next < files.length) {
+        const i = next++;
+        let ok = false;
+        for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
+          try {
+            const res = await fetchOriginal(files[i], albumId);
+            const handle = await dir.getFileHandle(names[i], { create: true });
+            const writable = await handle.createWritable();
+            if (res.body) {
+              await res.body.pipeTo(writable);
+            } else {
+              await writable.write(await res.blob());
+              await writable.close();
+            }
+            ok = true;
+          } catch {
+            await sleep(1500 * attempt);
+          }
+        }
+        finished++;
+        if (ok) saved++;
+        else failed.push(names[i]);
+        report();
+      }
+    };
+    await Promise.all(Array.from({ length: 3 }, worker));
+    return { saved, failed };
+  }
+
+  // Fallback for browsers without folder access: one download per photo.
+  for (let i = 0; i < files.length; i++) {
+    let blob: Blob | null = null;
+    for (let attempt = 1; attempt <= 3 && !blob; attempt++) {
+      try {
+        blob = await (await fetchOriginal(files[i], albumId)).blob();
+      } catch {
+        await sleep(1500 * attempt);
+      }
+    }
+    finished++;
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = names[i];
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      saved++;
+    } else {
+      failed.push(names[i]);
+    }
+    report();
+  }
+  return { saved, failed };
+}

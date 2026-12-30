@@ -4,7 +4,7 @@ import { SocialIcons } from './SocialIcons';
 import { selectionCounts } from './helpers';
 import { useDriveGallery } from './useDriveGallery';
 import { useAlbumCover } from './useAlbumCover';
-import { bestImageUrl, downloadSelectedZip, downloadSinglePhoto } from './drive';
+import { bestImageUrl, downloadPhotosToFolder, downloadSinglePhoto } from './drive';
 import type { DrivePhoto } from './drive';
 import type { Album, PhotoFilter, SelectionType } from './types';
 
@@ -72,14 +72,17 @@ export function ClientView({
       `Preparing a ZIP of all ${files.length} photo${files.length === 1 ? '' : 's'} in ${eventLabel}…`,
     );
     try {
-      await downloadSelectedZip(
+      const result = await downloadPhotosToFolder(
+        files.map((f) => ({ file_id: f.file_id, file_name: f.file_name })),
         `${album.name} - ${eventLabel}`,
-        'all',
-        files,
         album.id,
-        (done, total) => showToast(`Preparing ZIP… ${done} of ${total}`),
+        (done, total) => showToast(`Saving photos… ${done} of ${total}`),
       );
-      showToast('Download ready.');
+      showToast(
+        result.failed.length === 0
+          ? `All ${result.saved} photos saved.`
+          : `Saved ${result.saved}. ${result.failed.length} failed: ${result.failed.slice(0, 5).join(', ')}${result.failed.length > 5 ? '…' : ''}`,
+      );
     } catch (e) {
       showToast((e as Error).message);
     } finally {

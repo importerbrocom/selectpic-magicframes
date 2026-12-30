@@ -6,7 +6,7 @@ import {
   selectionStatus,
 } from './helpers';
 import {
-  downloadSelectedZip,
+  downloadPhotosToFolder,
   getApiKey,
   normalizeCoverUrl,
   summarizeFolderTree,
@@ -735,10 +735,14 @@ function AlbumDetail({
       `Preparing a ZIP of ${files.length} photo${files.length === 1 ? '' : 's'}…`,
     );
     try {
-      await downloadSelectedZip(zipLabel, key, files, album.id, (done, total) =>
-        showToast(`Preparing ZIP… ${done} of ${total}`),
+      const result = await downloadPhotosToFolder(files, zipLabel, album.id, (done, total) =>
+        showToast(`Saving photos… ${done} of ${total}`),
       );
-      showToast('Download ready.');
+      showToast(
+        result.failed.length === 0
+          ? `All ${result.saved} photos saved.`
+          : `Saved ${result.saved}. ${result.failed.length} failed: ${result.failed.slice(0, 5).join(', ')}${result.failed.length > 5 ? '…' : ''}`,
+      );
     } catch (e) {
       showToast((e as Error).message);
     } finally {
