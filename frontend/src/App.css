@@ -2538,3 +2538,27 @@ a.selectedCard figcaption {
 .selDlBtn:hover {
   background: #080908;
 }
+
+/* Client: download icon on each thumbnail */
+.splitThumbWrap {
+  position: relative;
+}
+.thumbDl {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #ffffff90;
+  border-radius: 50%;
+  background: #080908cc;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.thumbDl:disabled {
+  opacity: 0.5;
+}
