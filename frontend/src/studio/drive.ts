@@ -496,7 +496,7 @@ export async function downloadPhotosToFolder(
   folderName: string,
   albumId?: number,
   onProgress?: (done: number, total: number) => void,
-): Promise<{ saved: number; failed: string[] }> {
+): Promise<{ saved: number; failed: string[]; folder: boolean }> {
   if (!BACKEND_BASE) {
     throw new Error('Downloads need the backend API (set VITE_API_BASE_URL in the build).');
   }
@@ -546,11 +546,13 @@ export async function downloadPhotosToFolder(
       }
     };
     await Promise.all(Array.from({ length: 3 }, worker));
-    return { saved, failed };
+    return { saved, failed, folder: true };
   }
 
-  // Fallback for browsers without folder access: one download per photo.
+  // Fallback (Safari, Firefox): one download per photo, into the Downloads
+  // folder. Spaced out, because browsers block bursts of automatic downloads.
   for (let i = 0; i < files.length; i++) {
+    if (i > 0) await sleep(1000);
     let blob: Blob | null = null;
     for (let attempt = 1; attempt <= 3 && !blob; attempt++) {
       try {
@@ -575,5 +577,5 @@ export async function downloadPhotosToFolder(
     }
     report();
   }
-  return { saved, failed };
+  return { saved, failed, folder: false };
 }

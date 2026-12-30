@@ -739,7 +739,7 @@ function AlbumDetail({
       );
       showToast(
         result.failed.length === 0
-          ? `All ${result.saved} photos saved.`
+          ? (result.folder ? `All ${result.saved} photos saved to the folder.` : `All ${result.saved} photos downloaded to your Downloads folder.`)
           : `Saved ${result.saved}. ${result.failed.length} failed: ${result.failed.slice(0, 5).join(', ')}${result.failed.length > 5 ? '…' : ''}`,
       );
     } catch (e) {
