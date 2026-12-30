@@ -28,6 +28,19 @@ class DrivePublicDownloader
      */
     public function download(string $fileId): ?string
     {
+        // Original file through the Drive API when a key is set.
+        $key = $this->apiKey();
+        if ($key !== null) {
+            $api = Http::timeout(120)->get(
+                'https://www.googleapis.com/drive/v3/files/'.rawurlencode($fileId),
+                ['alt' => 'media', 'supportsAllDrives' => 'true', 'key' => $key],
+            );
+            $type = strtolower((string) $api->header('Content-Type'));
+            if ($api->successful() && $api->body() !== '' && ! str_contains($type, 'text/html')) {
+                return $api->body();
+            }
+        }
+
         $response = Http::withOptions(['allow_redirects' => true])
             ->timeout(60)
             ->get(self::BASE, ['id' => $fileId]);

@@ -21,6 +21,7 @@ import { COVER_FORMATS, COVER_LONG_SIDE, COVER_MAX_INPUT_MB, COVER_MIN_LONG_SIDE
 import { useAlbumEvents } from './useAlbumEvents';
 import { StaffView } from './StaffView';
 import { ProfileView, loadProfile } from './ProfileView';
+import { downloadSinglePhoto } from './drive';
 import { InstallAppButton } from './InstallAppButton';
 import { SettingsView } from './SettingsView';
 import type { Album, AdminTab, SelectionType, StaffMember } from './types';
@@ -1085,6 +1086,20 @@ function AlbumDetail({
                       {p.type.toUpperCase()}
                     </span>
                     <span className="viewHint">⌕ View</span>
+                    <button
+                      type="button"
+                      className="selDlBtn"
+                      title={'Download ' + p.name}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        downloadSinglePhoto(p.id, p.name, album.id).catch((err: Error) =>
+                          showToast(err.message),
+                        );
+                      }}
+                    >
+                      ⭳ Download
+                    </button>
                     <figcaption>{p.name}</figcaption>
                   </a>
                 ))}
