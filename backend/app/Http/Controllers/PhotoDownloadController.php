@@ -602,6 +602,8 @@ class PhotoDownloadController extends Controller
         ]);
 
         @set_time_limit(0);
+        // One original photo is about 40 MB and is held in memory while it is sent.
+        @ini_set('memory_limit', '512M');
 
         try {
             $bytes = $this->downloader->download($data['file_id']);
