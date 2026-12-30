@@ -1098,7 +1098,7 @@ function AlbumDetail({
                         );
                       }}
                     >
-                      ⭳ Download
+                      ⭳
                     </button>
                     <figcaption>{p.name}</figcaption>
                   </a>
