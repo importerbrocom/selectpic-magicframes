@@ -431,22 +431,59 @@ export async function summarizeFolderTree(
 }
 
 /* ------------------------------------------------------------------ */
-/* Save selected photos straight into a folder, one original file each  */
+/* Original photos: exact Drive names, full quality, saved to a folder  */
 /* ------------------------------------------------------------------ */
 
-interface FolderWritable {
-  write: (data: Blob) => Promise<void>;
-  close: () => Promise<void>;
-}
+/** Minimal typings for the File System Access API used to save into a folder. */
+interface FolderWritable extends WritableStream<Uint8Array> {}
 interface FolderFile {
-  createWritable: () => Promise<WritableStream<Uint8Array> & FolderWritable>;
+  createWritable: () => Promise<FolderWritable>;
 }
 interface FolderDir {
   getDirectoryHandle: (name: string, opts?: { create?: boolean }) => Promise<FolderDir>;
   getFileHandle: (name: string, opts?: { create?: boolean }) => Promise<FolderFile>;
 }
 
-/** Fetch one photo at full quality from the server (one request per photo). */
+/** Exact Drive names for photos, cached so repeat lookups are instant. */
+const driveNameCache = new Map<string, string>();
+
+/**
+ * Look up the exact Drive filename for each file ID (parallel, 8 at a time).
+ * Returns id => name for every ID that could be read.
+ */
+export async function fetchDriveNames(
+  ids: string[],
+  key: string,
+): Promise<Record<string, string>> {
+  const todo = [...new Set(ids)].filter((id) => !driveNameCache.has(id));
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      const id = todo[next++];
+      try {
+        const res = await fetch(
+          `${API_BASE}/${encodeURIComponent(id)}?fields=name&supportsAllDrives=true&key=${encodeURIComponent(key)}`,
+        );
+        if (res.ok) {
+          const body = (await res.json()) as { name?: string };
+          if (body.name) driveNameCache.set(id, body.name);
+        }
+      } catch {
+        // Leave the ID in place if the lookup fails.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+
+  const out: Record<string, string> = {};
+  for (const id of ids) {
+    const name = driveNameCache.get(id);
+    if (name) out[id] = name;
+  }
+  return out;
+}
+
+/** Fetch one original photo from the server (one request per photo). */
 async function fetchOriginal(file: PhotoFile, albumId?: number): Promise<Response> {
   const res = await fetch(`${BACKEND_BASE}/api/photos/file`, {
     method: 'POST',
@@ -461,33 +498,48 @@ async function fetchOriginal(file: PhotoFile, albumId?: number): Promise<Respons
     }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  // Refuse anything that is not an image, so a bad download never reaches the folder.
+  const type = res.headers.get('Content-Type') ?? '';
+  if (!type.startsWith('image/')) throw new Error('Not an image');
   return res;
 }
 
-/** Give each file a unique, safe name inside the folder. */
-function uniqueFileNames(files: PhotoFile[]): string[] {
-  const used = new Set<string>();
-  return files.map((f) => {
-    const base = ensureImageExt((f.file_name ?? f.file_id).replace(/[\\/:*?"<>|]+/g, '_'));
-    let name = base;
-    let n = 2;
-    const dot = base.lastIndexOf('.');
-    while (used.has(name)) {
-      name = dot > 0 ? `${base.slice(0, dot)}_${n}${base.slice(dot)}` : `${base}_${n}`;
-      n++;
-    }
-    used.add(name);
-    return name;
-  });
+/** The exact Drive name sent by the server, falling back to the given name. */
+function nameFromResponse(res: Response, fallback: string): string {
+  const header = res.headers.get('X-Photo-Name');
+  if (!header) return fallback;
+  try {
+    return decodeURIComponent(header);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Remove characters that Windows and macOS don't allow in file names. */
+function safeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'photo';
+}
+
+/** Claim a file name in the folder, adding _2, _3… only if it's already taken. */
+function claimName(used: Set<string>, name: string): string {
+  let candidate = name;
+  const dot = name.lastIndexOf('.');
+  let n = 2;
+  while (used.has(candidate)) {
+    candidate = dot > 0 ? `${name.slice(0, dot)}_${n}${name.slice(dot)}` : `${name}_${n}`;
+    n++;
+  }
+  used.add(candidate);
+  return candidate;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Save the given photos at full quality into one folder. In Chrome and Edge
- * the user picks the folder, and the files are written there directly. Other
- * browsers save each photo as a separate download. Each photo is retried up
- * to three times. Returns how many were saved and which ones failed.
+ * Save the given photos at full quality into one folder, under their exact
+ * Drive names. In Chrome and Edge the user picks the folder. Other browsers
+ * save each photo into Downloads. Each photo is retried up to three times.
+ * Returns how many were saved and which ones failed.
  *
  * Call this straight from a click: the folder picker needs the click.
  */
@@ -502,11 +554,11 @@ export async function downloadPhotosToFolder(
   }
   if (files.length === 0) throw new Error('No photos selected.');
 
-  const names = uniqueFileNames(files);
   const picker = (window as unknown as {
     showDirectoryPicker?: (opts?: { mode?: string }) => Promise<FolderDir>;
   }).showDirectoryPicker;
 
+  const used = new Set<string>();
   const failed: string[] = [];
   let saved = 0;
   let finished = 0;
@@ -515,33 +567,32 @@ export async function downloadPhotosToFolder(
   if (picker) {
     // Must be the first await, so the click still counts as user action.
     const root = await picker.call(window, { mode: 'readwrite' });
-    const safeFolder = folderName.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Photos';
-    const dir = await root.getDirectoryHandle(safeFolder, { create: true });
+    const dir = await root.getDirectoryHandle(safeFileName(folderName), { create: true });
 
     let next = 0;
     const worker = async () => {
       while (next < files.length) {
         const i = next++;
         let ok = false;
+        let label = files[i].file_name ?? files[i].file_id;
         for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
+          let claimed: string | null = null;
           try {
             const res = await fetchOriginal(files[i], albumId);
-            const handle = await dir.getFileHandle(names[i], { create: true });
+            label = nameFromResponse(res, label);
+            claimed = claimName(used, safeFileName(label));
+            const handle = await dir.getFileHandle(claimed, { create: true });
             const writable = await handle.createWritable();
-            if (res.body) {
-              await res.body.pipeTo(writable);
-            } else {
-              await writable.write(await res.blob());
-              await writable.close();
-            }
+            await res.body!.pipeTo(writable);
             ok = true;
           } catch {
+            if (claimed) used.delete(claimed);
             await sleep(1500 * attempt);
           }
         }
         finished++;
         if (ok) saved++;
-        else failed.push(names[i]);
+        else failed.push(label);
         report();
       }
     };
@@ -549,14 +600,17 @@ export async function downloadPhotosToFolder(
     return { saved, failed, folder: true };
   }
 
-  // Fallback (Safari, Firefox): one download per photo, into the Downloads
-  // folder. Spaced out, because browsers block bursts of automatic downloads.
+  // Fallback (Safari, Firefox): one download per photo, spaced out because
+  // browsers block bursts of automatic downloads.
   for (let i = 0; i < files.length; i++) {
     if (i > 0) await sleep(1000);
     let blob: Blob | null = null;
+    let name = files[i].file_name ?? files[i].file_id;
     for (let attempt = 1; attempt <= 3 && !blob; attempt++) {
       try {
-        blob = await (await fetchOriginal(files[i], albumId)).blob();
+        const res = await fetchOriginal(files[i], albumId);
+        name = nameFromResponse(res, name);
+        blob = await res.blob();
       } catch {
         await sleep(1500 * attempt);
       }
@@ -566,14 +620,14 @@ export async function downloadPhotosToFolder(
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = names[i];
+      a.download = claimName(used, safeFileName(name));
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       saved++;
     } else {
-      failed.push(names[i]);
+      failed.push(name);
     }
     report();
   }

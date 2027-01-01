@@ -36,22 +36,44 @@ class PhotoDownloadController extends Controller
             $bytes = null;
         }
 
-        if ($bytes === null) {
+        // Never send anything that is not an image. A Google error page saved as
+        // a .jpg is what made photos look corrupted.
+        if ($bytes === null || $bytes === '' || ! $this->isImage($bytes)) {
             return response()->json([
-                'message' => 'That photo could not be downloaded. Make sure the '
-                    . 'Drive folder is shared “Anyone with the link”.',
+                'message' => 'That photo could not be downloaded as an image. Check that the Drive folder is shared “Anyone with the link”, then try again.',
             ], 422);
         }
 
-        $name = $this->withExtension($data['file_name'] ?? $data['file_id'], $bytes);
-        $mime = $this->mimeFor($bytes);
+        // The exact name from Google Drive, unchanged.
+        $name = $this->downloader->fileName($data['file_id'])
+            ?? ($data['file_name'] ?? $data['file_id']);
+        $name = $this->withExtension($name, $bytes);
 
         return response()->streamDownload(function () use ($bytes) {
             echo $bytes;
         }, $name, [
-            'Content-Type' => $mime,
+            'Content-Type' => $this->mimeFor($bytes),
             'Content-Length' => (string) strlen($bytes),
+            'X-Photo-Name' => rawurlencode($name),
+            'Access-Control-Expose-Headers' => 'X-Photo-Name',
+            'Cache-Control' => 'no-store',
         ]);
+    }
+
+    /** True when the bytes start with the signature of a known image format. */
+    private function isImage(string $bytes): bool
+    {
+        $head = substr($bytes, 0, 16);
+
+        return str_starts_with($head, "\xFF\xD8\xFF")          // JPEG
+            || str_starts_with($head, "\x89PNG\r\n\x1a\n")    // PNG
+            || str_starts_with($head, 'GIF87a')
+            || str_starts_with($head, 'GIF89a')
+            || (substr($head, 0, 4) === 'RIFF' && substr($head, 8, 4) === 'WEBP')
+            || str_starts_with($head, "II*\x00")                // TIFF (little endian)
+            || str_starts_with($head, "MM\x00*")                // TIFF (big endian)
+            || substr($head, 4, 4) === 'ftyp'                    // HEIC / HEIF / CR3
+            || str_starts_with($head, 'BM');                     // BMP
     }
 
     /** Map detected bytes to an image MIME type. */
@@ -74,7 +96,8 @@ class PhotoDownloadController extends Controller
      */
     private function withExtension(string $name, string $bytes): string
     {
-        if (preg_match('/\.(jpe?g|png|webp|gif|heic|tiff?|bmp)$/i', $name)) {
+        // Keep any existing extension (including RAW formats) unchanged.
+        if (preg_match('/\.[A-Za-z0-9]{2,5}$/', $name)) {
             return $name;
         }
         $ext = $this->detectExtension($bytes);

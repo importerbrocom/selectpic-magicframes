@@ -7,6 +7,7 @@ import {
 } from './helpers';
 import {
   downloadPhotosToFolder,
+  fetchDriveNames,
   getApiKey,
   normalizeCoverUrl,
   summarizeFolderTree,
@@ -700,7 +701,27 @@ function AlbumDetail({
   const counts = selectionCounts(album);
   const totalSelected = counts.bride + counts.groom + counts.both;
   const status = selectionStatus(album);
-  const allSelected = selectedPhotos(album);
+  // Selections store only Drive file IDs. Show and save the exact Drive names.
+  const selectedRaw = selectedPhotos(album);
+  const [driveNames, setDriveNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const key = getApiKey();
+    const ids = selectedRaw.map((p) => p.id);
+    if (!album.driveFolderId || !key || ids.length === 0) return;
+    let cancelled = false;
+    fetchDriveNames(ids, key)
+      .then((map) => {
+        if (!cancelled) setDriveNames(map);
+      })
+      .catch(() => {
+        /* keep the IDs if names can't be read */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [album.driveFolderId, album.selections]);
+  const allSelected = selectedRaw.map((p) => ({ ...p, name: driveNames[p.id] ?? p.name }));
   const [selFilter, setSelFilter] = useState<'all' | SelectionType>('all');
   const [downloading, setDownloading] = useState<string | null>(null);
   const shownSelected =

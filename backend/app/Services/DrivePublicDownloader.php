@@ -108,6 +108,28 @@ class DrivePublicDownloader
         return null;
     }
 
+    /** The file's exact name in Google Drive, or null if it can't be read. */
+    public function fileName(string $fileId): ?string
+    {
+        $key = $this->apiKey();
+        if ($key === null) {
+            return null;
+        }
+
+        try {
+            $response = Http::timeout(20)->get(
+                'https://www.googleapis.com/drive/v3/files/'.rawurlencode($fileId),
+                ['fields' => 'name', 'supportsAllDrives' => 'true', 'key' => $key],
+            );
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $name = $response->successful() ? $response->json('name') : null;
+
+        return is_string($name) && $name !== '' ? $name : null;
+    }
+
     /** The server's Google API key, or null when none is configured. */
     private function apiKey(): ?string
     {
