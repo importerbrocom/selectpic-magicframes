@@ -126,6 +126,18 @@ export function ProfileView({ showToast }: ProfileViewProps) {
               onChange={(e) => handlePhoto(e.target.files?.[0])}
             />
           </label>
+          {profile.photo && (
+            <button
+              type="button"
+              className="btn outline uploadBtn"
+              onClick={() => {
+                setProfile((p) => ({ ...p, photo: null }));
+                showToast('Profile photo removed.');
+              }}
+            >
+              Remove photo
+            </button>
+          )}
         </div>
         <p className="muted tiny" style={{ marginTop: 14 }}>
           JPG, PNG or WebP. Max 4MB.
